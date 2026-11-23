@@ -23,7 +23,9 @@ data, (3) produce an exploitable database with a quality report.
 - CLI first (Typer). UI is stretch only.
 - PDF: PyMuPDF (text + page), pdfplumber (tables), Tesseract OCR fallback
 - HTTP: httpx, per-domain rate limiting, retries, robots.txt respected
-- LLM: Anthropic API behind LLMProvider port; model name from env LLM_MODEL
+-  LLM: free-tier API behind the LLMProvider port (default LLM_PROVIDER=gemini);
+  model name from env LLM_MODEL. Must handle rate limits: exponential backoff,
+  retries, and an on-disk cache of every LLM call (keyed by prompt hash).
 - Search: one search API behind SearchProvider (SEARCH_PROVIDER, SEARCH_API_KEY)
 - Output: CSV + Excel (openpyxl). MongoDB = stretch only.
 - Tests: pytest. Config: .env, never committed.
