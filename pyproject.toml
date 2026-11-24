@@ -7,14 +7,19 @@ name = "datasheet-agents"
 version = "0.1.0"
 description = "Multi-agent datasheet collection and extraction (semester project)"
 requires-python = ">=3.12,<3.13"
-# Phase 0 runtime deps only. Later phases add httpx, PyMuPDF, pdfplumber,
-# openpyxl, pytesseract and the LLM/search SDKs (see docs/DECISIONS.md).
+# Later phases add PyMuPDF, pdfplumber, openpyxl, pytesseract and the
+# LLM/search SDKs (see docs/DECISIONS.md).
 dependencies = [
     "pydantic==2.14.4",
     "SQLAlchemy==2.1.9",
     "PyYAML==6.0.4",
     "typer==0.29.2",
+    "httpx==0.28.1",
+    "python-dotenv==1.2.4",
 ]
+
+[project.scripts]
+datasheet-agents = "orchestrator.cli:app"
 
 [project.optional-dependencies]
 dev = [
@@ -23,7 +28,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["domain", "ports", "adapters", "config"]
+packages = ["domain", "ports", "adapters", "config", "agents", "orchestrator"]
 
 [tool.setuptools.package-data]
 config = ["*.yaml"]
