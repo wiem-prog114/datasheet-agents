@@ -50,7 +50,21 @@ def test_three_models_end_to_end(env):
 
     rows = acquisition_rows(store.list_jobs())
     assert rows[0]["ac_power_w"] == 5000.0 and rows[0]["candidates_found"] == 1
+    assert rows[0]["ac_power_raw"] == "5 kW"  # raw input preserved next to normalized value
     assert rows[2]["last_error"] == "search returned no candidate"
+
+
+def test_kva_input_keeps_raw_and_leaves_watts_missing(env):
+    make, store, *_, samples = env
+    p = make()
+    records = read_models(samples / "models_sample.csv")
+    out = p.ingest(records)  # includes 'Ghost 1;1,5 kVA'
+    assert any("apparent power" in w for w in out.warnings)
+    ghost = store.get_job("nobody__ghost-1")
+    assert ghost.data["raw"]["ac_power_raw"] == "1,5 kVA"
+    assert ghost.data["cleaned"]["ac_power_w"] is None
+    [row] = [r for r in acquisition_rows(store.list_jobs()) if r["model_id"] == "nobody__ghost-1"]
+    assert (row["ac_power_raw"], row["ac_power_w"]) == ("1,5 kVA", None)
 
 
 def test_rerun_is_idempotent(env):

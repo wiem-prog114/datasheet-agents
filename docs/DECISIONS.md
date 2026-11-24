@@ -38,8 +38,9 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
 
 ## 2026-11-24 — Phase 1 (Person A: acquisition)
 
-12. **Power parsing.** Bare numbers are watts; VA/kVA treated as W/kW (cos phi = 1);
-    decimal comma accepted. Unparsable values -> `None` + warning, row kept.
+12. **Power parsing.** Bare numbers are watts; W/kW/MW converted to W; decimal comma
+    accepted. Unparsable values -> `None` + warning, row kept. *(VA handling superseded
+    by 22.)*
 13. **Dates are European** when ambiguous (`dd/mm/yyyy`, `dd.mm.yyyy`); ISO also accepted.
 14. **Acceptance filter is a window** (`--valid-until-min/--valid-until-max`), off by
     default. Rows without a date are kept unless `keep_missing_date=False`. AGENTS.md's
@@ -60,3 +61,13 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
 20. **Acquisition CSV** uses `;` and UTF-8 with BOM (opens directly in European Excel).
 21. **Dependencies added:** httpx 0.28.1, python-dotenv 1.2.4 (CLI loads `.env` into the
     environment without printing it).
+
+## 2026-11-24 — Fix: apparent power
+
+22. **VA/kVA/MVA is not converted to W.** Phase 1 assumed power factor = 1 (VA = W);
+    that is wrong for active power and is withdrawn. Apparent-power inputs leave
+    `CleanedModel.ac_power_w = None` (the existing "missing" representation) and emit a
+    warning naming the row and raw value. The raw input is preserved verbatim in
+    `JobState.data["raw"]` and exported as `ac_power_raw` next to `ac_power_w`. W/kW/MW
+    conversions are unchanged. If a power factor is later documented per model, the
+    conversion can be added then. Shared ports/domain unchanged.

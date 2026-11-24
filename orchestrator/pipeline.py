@@ -56,13 +56,18 @@ class AcquisitionPipeline:
         out = self.cleaning.run(records)
         if limit is not None:
             out = out.model_copy(update={"models": out.models[:limit]})
+        raw_by_row = {r.row_number: r for r in records}
         for m in out.models:
+            raw = raw_by_row[m.source_row]
             self.store.create_job(
                 JobState(
                     model_id=m.model_id,
                     manufacturer=m.manufacturer,
                     model=m.model,
-                    data={"cleaned": m.model_dump(mode="json")},
+                    data={
+                        "cleaned": m.model_dump(mode="json"),
+                        "raw": raw.model_dump(mode="json"),  # input preserved verbatim
+                    },
                 )
             )
         return out
@@ -151,6 +156,7 @@ ACQUISITION_COLUMNS = (
     "model_id",
     "manufacturer",
     "model",
+    "ac_power_raw",
     "ac_power_w",
     "acceptance_valid_until",
     "family_key",
@@ -177,6 +183,7 @@ def acquisition_rows(jobs: list[JobState]) -> list[dict[str, object]]:
             "model_id": j.model_id,
             "manufacturer": j.manufacturer,
             "model": j.model,
+            "ac_power_raw": d.get("raw", {}).get("ac_power_raw"),
             "ac_power_w": cleaned.get("ac_power_w"),
             "acceptance_valid_until": cleaned.get("acceptance_valid_until"),
             "family_key": cleaned.get("family_key"),

@@ -2,7 +2,8 @@
 
 Turns raw CSV rows into CleanedModel objects:
 - normalizes names and builds a stable model_id,
-- parses AC power to watts (W / kW / MW / VA / kVA, decimal comma),
+- parses active AC power to watts (W / kW / MW, decimal comma); apparent power
+  (VA / kVA / MVA) is NOT converted (no power factor known): left missing + warning,
 - parses acceptance dates (ISO, dd.mm.yyyy, dd/mm/yyyy, dd-mm-yyyy),
 - assigns a family_key (models of one series may share one datasheet),
 - applies an optional acceptance-date window and drops duplicate models.
@@ -50,7 +51,8 @@ class CleaningOutput(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-_UNIT_FACTORS = {"w": 1.0, "kw": 1e3, "mw": 1e6, "va": 1.0, "kva": 1e3, "mva": 1e6}
+_UNIT_FACTORS = {"w": 1.0, "kw": 1e3, "mw": 1e6}  # active power only
+_APPARENT_UNITS = frozenset({"va", "kva", "mva"})  # needs a power factor: not converted
 _POWER_RE = re.compile(r"^\s*([0-9]+(?:[.,][0-9]+)?)\s*([a-zA-Z]*)\s*$")
 _DATE_PATTERNS = (
     (re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$"), ("y", "m", "d")),
@@ -71,18 +73,31 @@ def make_model_id(manufacturer: str, model: str) -> str:
     return f"{slug(manufacturer)}__{slug(model)}"
 
 
-def parse_power_w(raw: str | None) -> float | None:
-    """'5 kW' -> 5000.0; '1,5 kVA' -> 1500.0; bare number = watts. None if unparsable.
-
-    VA is treated as W (cos phi = 1), the usual convention for inverter ratings.
-    """
+def _power_parts(raw: str | None) -> tuple[float, str] | None:
     if not raw:
         return None
     m = _POWER_RE.match(raw.replace(" ", " "))
     if not m:
         return None
-    number = float(m.group(1).replace(",", "."))
-    unit = m.group(2).lower() or "w"
+    return float(m.group(1).replace(",", ".")), m.group(2).lower() or "w"
+
+
+def is_apparent_power(raw: str | None) -> bool:
+    """True for VA / kVA / MVA inputs (apparent power)."""
+    parts = _power_parts(raw)
+    return parts is not None and parts[1] in _APPARENT_UNITS
+
+
+def parse_power_w(raw: str | None) -> float | None:
+    """Active power in watts: '5 kW' -> 5000.0; bare number = watts.
+
+    Returns None if unparsable AND for apparent power (VA/kVA/MVA): converting it
+    to W would require a power factor, which the input does not document.
+    """
+    parts = _power_parts(raw)
+    if parts is None:
+        return None
+    number, unit = parts
     factor = _UNIT_FACTORS.get(unit)
     return None if factor is None else number * factor
 
@@ -144,7 +159,12 @@ class CleaningAgent:
                 continue
 
             power = parse_power_w(rec.ac_power_raw)
-            if rec.ac_power_raw and power is None:
+            if is_apparent_power(rec.ac_power_raw):
+                warnings.append(
+                    f"row {rec.row_number}: AC power {rec.ac_power_raw!r} is apparent power "
+                    "(VA); no power factor documented, active power left missing"
+                )
+            elif rec.ac_power_raw and power is None:
                 warnings.append(f"row {rec.row_number}: unparsable AC power {rec.ac_power_raw!r}")
             valid_until = parse_date(rec.acceptance_valid_until_raw)
             if rec.acceptance_valid_until_raw and valid_until is None:

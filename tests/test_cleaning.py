@@ -19,9 +19,12 @@ from domain import ModelRecord
         ("5 kW", 5000.0),
         ("3000 W", 3000.0),
         ("4000", 4000.0),
-        ("1,5 kVA", 1500.0),
         ("2.5kw", 2500.0),
         ("0,1 MW", 100000.0),
+        # Regression: apparent power is never converted to W (no power factor known).
+        ("1,5 kVA", None),
+        ("5000 VA", None),
+        ("2 MVA", None),
         ("", None),
         (None, None),
         ("five kW", None),
@@ -79,6 +82,23 @@ def test_agent_normalizes_dedups_and_warns():
     assert v.ac_power_w is None and v.acceptance_valid_until is None
     assert [r.reason for r in out.rejected] == ["duplicate model"]
     assert len(out.warnings) == 2
+
+
+def test_apparent_power_left_missing_with_warning():
+    out = CleaningAgent().run(
+        [
+            _rec(1, "Nobody", "Ghost 1", "1,5 kVA"),
+            _rec(2, "Acme", "X 5", "5 kW"),
+            _rec(3, "Acme", "Y 9", "lots"),
+        ]
+    )
+    ghost, x, y = out.models
+    assert ghost.ac_power_w is None  # existing "missing" representation
+    assert x.ac_power_w == 5000.0 and y.ac_power_w is None
+    assert len(out.warnings) == 2
+    assert "row 1" in out.warnings[0] and "apparent power" in out.warnings[0]
+    assert "power factor" in out.warnings[0] and "'1,5 kVA'" in out.warnings[0]
+    assert "unparsable" in out.warnings[1]
 
 
 def test_acceptance_date_window():
