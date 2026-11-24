@@ -71,3 +71,19 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     `JobState.data["raw"]` and exported as `ac_power_raw` next to `ac_power_w`. W/kW/MW
     conversions are unchanged. If a power factor is later documented per model, the
     conversion can be added then. Shared ports/domain unchanged.
+
+## 2026-11-24 — Gemini LLMProvider adapter (shared)
+
+23. **SDK: `google-genai==3.6.1`** (official). The adapter is the only module that
+    imports it; ports/domain unchanged. `GeminiLLMProvider.from_settings(settings)`
+    reads `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` via `Settings`.
+24. **LLM cache** = `DATA_DIR/cache/llm/<sha256>.json`; key = provider, model, prompt,
+    system, json_schema, temperature (+ cache version). Only successful, non-empty
+    answers are stored; the file holds the `LLMResponse`, never credentials. Writes
+    are atomic (tmp + replace). Corrupt entries are ignored and recomputed.
+25. **One retry loop.** SDK retries off (`HttpRetryOptions(attempts=1)`); the wrapper
+    retries 408/429/500/502/503/504 and transport errors, `max_attempts=4`, backoff
+    2s·2^n capped at 60s. 401/403/404 or "API key" errors -> `LLMConfigError` (no
+    retry); other 4xx and empty answers -> `LLMCallError`. Error text is truncated and
+    the key is redacted.
+26. **Not wired into the CLI yet**: the acquisition CLI stays offline by default.
