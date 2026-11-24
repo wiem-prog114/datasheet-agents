@@ -21,6 +21,21 @@ $env:DISABLE_SQLALCHEMY_CEXT = "1"
 python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy SQLAlchemy==2.1.9
 ```
 
+## LLM (Gemini)
+
+`LLM_PROVIDER=gemini` uses `adapters/gemini_llm.py` (official `google-genai` SDK).
+In `.env` set `LLM_MODEL` (any Gemini model name from Google AI Studio) and
+`LLM_API_KEY` (AI Studio key). Nothing is hardcoded and the key is never logged.
+
+- Successful answers are cached in `DATA_DIR/cache/llm/` (one JSON per
+  model + prompt + system + schema + temperature); re-runs cost no quota.
+  Delete that folder to force fresh calls.
+- Transient errors (429, 5xx, timeouts) are retried with exponential backoff
+  (default 4 attempts); SDK-level retries are disabled to avoid double retries.
+- Missing/invalid key or unknown model raises `LLMConfigError` immediately.
+- Tests use a fake client and make no network calls. The acquisition CLI is
+  still fully offline (heuristic ranking) until the LLM is wired into it.
+
 ## Test and lint
 
 ```powershell
