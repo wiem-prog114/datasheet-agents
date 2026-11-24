@@ -35,3 +35,39 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     Application Control policy`). Installing from source with
     `DISABLE_SQLALCHEMY_CEXT=1` gives the pure-Python build; same behaviour, slightly
     slower, which is irrelevant at our scale.
+
+## 2026-11-24 — Phase 1 (Person A: acquisition)
+
+12. **Power parsing.** Bare numbers are watts; W/kW/MW converted to W; decimal comma
+    accepted. Unparsable values -> `None` + warning, row kept. *(VA handling superseded
+    by 22.)*
+13. **Dates are European** when ambiguous (`dd/mm/yyyy`, `dd.mm.yyyy`); ISO also accepted.
+14. **Acceptance filter is a window** (`--valid-until-min/--valid-until-max`), off by
+    default. Rows without a date are kept unless `keep_missing_date=False`. AGENTS.md's
+    example "valid until <= 2026-12-31" is `--valid-until-max 2026-12-31`.
+15. **family_key = model name minus its trailing rating number** (`VT-3000` ->
+    `volta__vt`). Computed now; used for shared datasheets in Phase 2.
+16. **SearchAgent ranks heuristically until an LLM adapter exists.** The LLM path is
+    implemented and tested with a fake `LLMProvider`. Only `SEARCH_PROVIDER=mock` is
+    wired; other values fail fast with a clear message.
+17. **Search cache** = one JSON file per (provider, max_results, query) under
+    `DATA_DIR/cache/search/`.
+18. **Download tries the top 3 candidates.** Expected failures are data, not exceptions.
+    A valid PDF already at the target path is reused (idempotent). Same sha256 as a file
+    of another model -> the new copy is deleted and the job points to the first file.
+19. **Pipeline registry.** `AcquisitionPipeline.register(status, name, step)`; a job is
+    only resumed if a step is registered for its status. Step metadata (query,
+    candidates, URL, path, hash, latency per agent) lives in `JobState.data`.
+20. **Acquisition CSV** uses `;` and UTF-8 with BOM (opens directly in European Excel).
+21. **Dependencies added:** httpx 0.28.1, python-dotenv 1.2.4 (CLI loads `.env` into the
+    environment without printing it).
+
+## 2026-11-24 — Fix: apparent power
+
+22. **VA/kVA/MVA is not converted to W.** Phase 1 assumed power factor = 1 (VA = W);
+    that is wrong for active power and is withdrawn. Apparent-power inputs leave
+    `CleanedModel.ac_power_w = None` (the existing "missing" representation) and emit a
+    warning naming the row and raw value. The raw input is preserved verbatim in
+    `JobState.data["raw"]` and exported as `ac_power_raw` next to `ac_power_w`. W/kW/MW
+    conversions are unchanged. If a power factor is later documented per model, the
+    conversion can be added then. Shared ports/domain unchanged.
