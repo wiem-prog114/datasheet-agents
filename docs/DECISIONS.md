@@ -1,0 +1,37 @@
+# Decisions log
+
+Running log of assumptions and choices (newest last). Settled decisions live in AGENTS.md.
+
+## 2026-11-24 — Phase 0
+
+1. **Domain = PV inverters (assumption).** The input has "AC Power", so the example
+   schema targets grid-tied PV inverters. It is just YAML; change it freely.
+2. **Real input CSV not available.** `tests/samples/models_sample.csv` is a stand-in.
+   Delimiter, encoding and header names are set in `config/input.yaml`; only
+   manufacturer and model columns are mandatory (input has 2-4 columns).
+3. **Flat top-level packages** (`domain`, `ports`, `adapters`, `config`) to match the
+   folder names in AGENTS.md; no `src/` layout.
+4. **Ports are `typing.Protocol`** (`runtime_checkable`): adapters need no inheritance,
+   tests check conformance with `isinstance`.
+5. **Missing value = literal string `"NA"`** (`domain.NA`). Enforced in `ExtractedValue`:
+   non-NA requires source_file + page + non-blank snippet; NA can't be `verified`.
+6. **Retry semantics.** Jobs keep `last_good_status`. `mark_failed` increments
+   `attempts`; `retry` resets to `last_good_status`. `NOT_FOUND` and `VALIDATED`
+   are terminal. `create_job` never overwrites (idempotent re-runs).
+7. **SearchProvider returns `DatasheetCandidate`s with `score=None`**; ranking belongs to
+   the SearchAgent. `Downloader.download(url, dest)` never raises for expected
+   failures; it returns `DownloadResult(ok=False, error=...)`.
+8. **Family datasheets.** `DownloadResult.model_ids` lists every model a file covers;
+   `CleanedModel.family_key` groups them. Dedup is by `sha256`.
+9. **Mocks use `mock://samples/<file>` URLs** resolved to `tests/samples/`. Sample
+   PDFs are tiny, fictitious, hand-built (one is a family table in German, one is an
+   HTML page disguised as `.pdf`).
+10. **Settings from environment only.** `Settings.from_env()` reads `os.environ`;
+    API keys are `SecretStr`. Loading `.env` (python-dotenv) is added with the CLI in
+    Phase 1. Dependencies are pinned and limited to Phase 0 needs; httpx, PyMuPDF,
+    pdfplumber, openpyxl, pytesseract and the LLM SDK are added in their phases.
+11. **SQLAlchemy installed without C extensions.** Windows Application Control on the
+    dev machine blocks SQLAlchemy's compiled `.pyd` modules (`DLL load failed ...
+    Application Control policy`). Installing from source with
+    `DISABLE_SQLALCHEMY_CEXT=1` gives the pure-Python build; same behaviour, slightly
+    slower, which is irrelevant at our scale.

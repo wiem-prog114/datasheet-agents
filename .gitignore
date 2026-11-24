@@ -1,0 +1,38 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+credentials*.json
+.claude/settings.local.json
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+
+# --- Runtime data (PDFs, SQLite, caches); tests/samples/ stays tracked ---
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# --- Python / tooling caches ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

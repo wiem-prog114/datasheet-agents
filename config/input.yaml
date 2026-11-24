@@ -1,0 +1,10 @@
+# Input CSV layout. The real CSV is not available yet: adjust here, not in code.
+delimiter: ";"
+encoding: utf-8-sig        # tolerates an Excel BOM
+# logical name -> header in the CSV. Only manufacturer and model are mandatory
+# (the input may have 2 to 4 columns); omit or set null for absent columns.
+columns:
+  manufacturer: "Manufacturer"
+  model: "Model/Type"
+  ac_power: "AC Power"
+  acceptance_valid_until: "Acceptance valid until"
