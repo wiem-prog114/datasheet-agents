@@ -7,8 +7,7 @@ name = "datasheet-agents"
 version = "0.1.0"
 description = "Multi-agent datasheet collection and extraction (semester project)"
 requires-python = ">=3.12,<3.13"
-# Later phases add PyMuPDF, pdfplumber, openpyxl, pytesseract and the
-# search SDK (see docs/DECISIONS.md).
+# Later phases add openpyxl, pytesseract and the search SDK (see docs/DECISIONS.md).
 dependencies = [
     "pydantic==2.14.4",
     "SQLAlchemy==2.1.9",
@@ -17,6 +16,8 @@ dependencies = [
     "httpx==0.28.1",
     "python-dotenv==1.2.4",
     "google-genai==3.6.1",
+    "PyMuPDF==2.2",
+    "pdfplumber==0.11.11",
 ]
 
 [project.scripts]
