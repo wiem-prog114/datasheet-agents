@@ -1,0 +1,547 @@
+"""ExtractionAgent (Person B) — extracts schema fields from a datasheet PDF for one model.
+
+Reads PDF pages through the ``PDFReader`` port, formats tables (propagating
+unambiguous model headers and annotating merged cells), asks ``LLMProvider`` to
+fill the YAML ``ExtractionSchema`` for a single target model, and verifies in
+code that every non-``NA`` value is backed by a verbatim snippet on the cited
+page that actually supports that value.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from datetime import date
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from domain.models import (
+    NA,
+    CleanedModel,
+    ExtractedValue,
+    ExtractionResult,
+    PageContent,
+    Scalar,
+)
+from domain.naming import compact
+from domain.schema import ExtractionSchema, FieldSpec, FieldType
+from ports.llm import LLMProvider
+from ports.pdf_reader import PDFReader
+
+_MODEL_HEADER_PREFIX_WORDS = frozenset(
+    {"", "model", "models", "type", "variant", "modell", "modèle"}
+)
+_TRUE_TOKENS = frozenset({"true", "yes", "integrated", "included", "available", "ja", "oui", "1"})
+_FALSE_TOKENS = frozenset({"false", "no", "none", "not", "nein", "non", "0"})
+_UNIT_MULTIPLIERS: dict[tuple[str, str], float] = {
+    ("kw", "w"): 1000.0,
+    ("mw", "w"): 1_000_000.0,
+    ("kva", "va"): 1000.0,
+    ("mva", "va"): 1_000_000.0,
+    ("kv", "v"): 1000.0,
+    ("w", "kw"): 0.001,
+    ("va", "kva"): 0.001,
+    ("v", "kv"): 0.001,
+    ("g", "kg"): 0.001,
+    ("kg", "g"): 1000.0,
+}
+
+
+class _LLMFieldEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: str = Field(min_length=1)
+    value: Scalar | None = NA
+    unit: str | None = None
+    page: int | None = Field(default=None, ge=1)
+    snippet: str | None = None
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class _LLMExtractionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    values: list[_LLMFieldEntry]
+
+
+# ----------------------------------------------------------------- text & tables
+
+
+def _norm_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _clean_cell(cell: str | None) -> str | None:
+    if cell is None:
+        return None
+    cleaned = _norm_ws(cell)
+    return cleaned if cleaned else None
+
+
+def _clean_table(table: list[list[str | None]]) -> list[list[str | None]]:
+    rows = [[_clean_cell(c) for c in row] for row in table]
+    non_blank = [row for row in rows if any(c is not None for c in row)]
+    if not non_blank:
+        return []
+    # Require at least one row with >= 2 non-empty cells to skip chart-axis noise.
+    if not any(sum(c is not None for c in row) >= 2 for row in non_blank):
+        return []
+    width = max(len(r) for r in non_blank)
+    return [r + [None] * (width - len(r)) for r in non_blank]
+
+
+def _guess_value_start(rows: list[list[str | None]]) -> int:
+    """Find the column index where model value columns begin (after label/unit cols)."""
+    width = len(rows[0])
+    if width <= 2:
+        return 1 if width == 2 else 0
+
+    # Check if col 0 is mostly empty (rotated section sidebar) while col 1 holds labels.
+    col0_filled = sum(r[0] is not None for r in rows)
+    col1_filled = sum(r[1] is not None for r in rows)
+    label_col = 1 if col0_filled <= max(1, len(rows) // 3) and col1_filled > col0_filled else 0
+    cand = label_col + 1
+    if cand + 1 < width:
+        # Short tokens (<= 8 chars, e.g. 'W', 'V', '%') in cand indicate a unit column.
+        col_vals = [r[cand] for r in rows if r[cand] is not None]
+        if (
+            col_vals
+            and all(len(v) <= 8 for v in col_vals)
+            and sum(not any(ch.isdigit() for ch in v) for v in col_vals) >= len(col_vals) * 0.7
+        ):
+            return cand + 1
+    return cand
+
+
+def _looks_like_repeating_subheader(values: list[str | None]) -> bool:
+    non_empty = [v for v in values if v is not None]
+    if len(non_empty) < 2:
+        return False
+    for period in range(1, len(values) // 2 + 1):
+        if len(values) % period != 0:
+            continue
+        chunk = values[:period]
+        if any(c is not None for c in chunk) and chunk * (len(values) // period) == values:
+            return True
+    return False
+
+
+def _detect_model_header(
+    rows: list[list[str | None]], val_start: int
+) -> tuple[int, list[str], list[str]] | None:
+    """Detect an explicit model-header row in the first two rows.
+
+    Returns ``(header_row_idx, distinct_model_names, expanded_col_headers)`` or ``None``.
+    """
+    for idx in range(min(2, len(rows))):
+        row = rows[idx]
+        prefix = [c or "" for c in row[:val_start]]
+        if not all(p.lower() in _MODEL_HEADER_PREFIX_WORDS for p in prefix):
+            continue
+        tail = row[val_start:]
+        non_empty = [c for c in tail if c is not None]
+        if len(non_empty) < 2 or len(set(non_empty)) != len(non_empty):
+            continue
+        if _looks_like_repeating_subheader(tail):
+            continue
+        expanded: list[str] = []
+        current = ""
+        for cell in tail:
+            if cell is not None:
+                current = cell
+            expanded.append(current)
+        return idx, non_empty, expanded
+    return None
+
+
+def _can_inherit_headers(
+    rows: list[list[str | None]], val_start: int, active_models: list[str]
+) -> list[str] | None:
+    """Return expanded column headers if ``active_models`` maps unambiguously onto the table."""
+    if not active_models:
+        return None
+    width = len(rows[0])
+    num_val_cols = width - val_start
+    n_models = len(active_models)
+    if num_val_cols < n_models or num_val_cols % n_models != 0:
+        return None
+    block = num_val_cols // n_models
+    if block > 1:
+        for row in rows:
+            tail = row[val_start:]
+            non_empty_indices = [i for i, c in enumerate(tail) if c is not None]
+            if len(non_empty_indices) <= 1:
+                continue  # single shared value or empty row
+            if len(non_empty_indices) == num_val_cols:
+                continue  # every sub-column filled
+            if not all(i % block == 0 for i in non_empty_indices):
+                return None
+    expanded: list[str] = []
+    for name in active_models:
+        expanded.extend([name] * block)
+    return expanded
+
+
+def _format_table(
+    table_idx: int,
+    rows: list[list[str | None]],
+    val_start: int,
+    col_headers: list[str] | None,
+    header_source: str,
+    header_row_idx: int | None,
+) -> str:
+    lines: list[str] = []
+    if col_headers:
+        unique_models = list(dict.fromkeys(col_headers))
+        lines.append(f"Table {table_idx} ({header_source}: {' | '.join(unique_models)}):")
+        prefix_labels = [f"Col{i}" for i in range(val_start)]
+        if val_start >= 1:
+            prefix_labels[-1] = "Unit" if val_start >= 2 else "Parameter"
+        if val_start >= 2:
+            prefix_labels[-2] = "Parameter"
+        lines.append(" | ".join([*prefix_labels, *col_headers]))
+    else:
+        lines.append(f"Table {table_idx} (unlabelled columns):")
+
+    for r_idx, row in enumerate(rows):
+        if r_idx == header_row_idx:
+            continue
+        prefix = [c or "" for c in row[:val_start]]
+        tail = row[val_start:]
+        non_empty_tail = [c for c in tail if c is not None]
+        if tail and tail[0] is not None and len(non_empty_tail) == 1 and len(tail) > 1:
+            rendered_tail = [f"[shared across columns: {tail[0]}]"]
+        else:
+            rendered_tail = [c if c is not None else "←" for c in tail]
+        lines.append(" | ".join([*prefix, *rendered_tail]))
+    return "\n".join(lines)
+
+
+def format_pages_for_prompt(pages: list[PageContent]) -> str:
+    """Format all pages (unambiguous table headers + raw page text) for the LLM prompt."""
+    sections: list[str] = []
+    for page in pages:
+        parts = [f"=== PAGE {page.page} ==="]
+        active_models: list[str] = []
+        table_num = 0
+        for raw_table in page.tables:
+            rows = _clean_table(raw_table)
+            if not rows:
+                continue
+            table_num += 1
+            val_start = _guess_value_start(rows)
+            detected = _detect_model_header(rows, val_start)
+            if detected is not None:
+                header_row_idx, active_models, expanded = detected
+                parts.append(
+                    _format_table(
+                        table_num, rows, val_start, expanded, "model headers", header_row_idx
+                    )
+                )
+            else:
+                inherited = _can_inherit_headers(rows, val_start, active_models)
+                parts.append(
+                    _format_table(
+                        table_num, rows, val_start, inherited, "inherited model headers", None
+                    )
+                )
+        parts.append("RAW PAGE TEXT:")
+        parts.append(page.text if page.text else "(empty text layer)")
+        sections.append("\n".join(parts))
+    return "\n\n".join(sections)
+
+
+# ----------------------------------------------------------- value verification
+
+
+def _page_searchable_blobs(page: PageContent) -> tuple[str, str]:
+    """Return normalized (page_text, table_text) blobs for snippet matching."""
+    text_blob = _norm_ws(page.text)
+    row_strings: list[str] = []
+    for table in page.tables:
+        for row in table:
+            cells = [_norm_ws(c) for c in row if c is not None and _norm_ws(c)]
+            if cells:
+                row_strings.append(" ".join(cells))
+    table_blob = _norm_ws(" ".join(row_strings))
+    return text_blob, table_blob
+
+
+def _snippet_on_page(snippet: str, page: PageContent) -> bool:
+    norm = _norm_ws(snippet)
+    if not norm or not re.search(r"[A-Za-z0-9]", norm):
+        return False
+    text_blob, table_blob = _page_searchable_blobs(page)
+    return norm in text_blob or norm in table_blob
+
+
+def _parse_number_token(token: str) -> float | None:
+    # Thousands-separated integer/decimal, e.g. '5,000' or '12,500.5'
+    if re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?", token):
+        return float(token.replace(",", ""))
+    # Dot thousands-separated with comma decimal, e.g. '5.000' or '5.000,5'
+    if re.fullmatch(r"[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?", token):
+        return float(token.replace(".", "").replace(",", "."))
+    # European decimal comma (1-2 decimal places), e.g. '97,6' or '1,5'
+    if re.fullmatch(r"[+-]?\d+,\d{1,2}", token):
+        return float(token.replace(",", "."))
+    # Plain integer/decimal
+    try:
+        return float(token.replace(",", ""))
+    except ValueError:
+        return None
+
+
+_NUM_UNIT_RE = re.compile(
+    r"(?<![A-Za-z0-9.])"
+    r"([+-]?\d+(?:[.,]\d+)*)"
+    r"(?:\s*(%|°C|[kKmMgG]?[WwVvAa]+|~))?"
+)
+
+
+def _extract_numbers_with_units(snippet: str) -> list[tuple[float, str]]:
+    results: list[tuple[float, str]] = []
+    for match in _NUM_UNIT_RE.finditer(snippet):
+        raw_num, unit = match.group(1), (match.group(2) or "").strip()
+        # Treat '65 - 600' or '65-600' as positive upper bound, not negative '-600'.
+        if raw_num.startswith("-"):
+            before = snippet[: match.start()].rstrip()
+            if before and (before[-1].isdigit() or before[-1] in "~%"):
+                raw_num = raw_num[1:]
+        val = _parse_number_token(raw_num)
+        if val is not None:
+            results.append((val, unit))
+    return results
+
+
+def _numbers_match(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-6 * max(1.0, abs(b))
+
+
+def _snippet_supports_number(target: float, spec: FieldSpec, snippet: str) -> bool:
+    target_unit = (spec.unit or "").lower()
+    for num, raw_unit in _extract_numbers_with_units(snippet):
+        if _numbers_match(num, target):
+            return True
+        if target_unit and raw_unit:
+            mult = _UNIT_MULTIPLIERS.get((raw_unit.lower(), target_unit))
+            if mult is not None and _numbers_match(num * mult, target):
+                return True
+    return False
+
+
+def _snippet_supports_value(value: Scalar, spec: FieldSpec, snippet: str) -> bool:
+    if spec.type in (FieldType.NUMBER, FieldType.INTEGER):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        return _snippet_supports_number(float(value), spec, snippet)
+    if spec.type is FieldType.STRING:
+        c_val = compact(str(value))
+        return bool(c_val) and c_val in compact(snippet)
+    if spec.type is FieldType.BOOLEAN:
+        if not isinstance(value, bool):
+            return False
+        words = set(re.findall(r"[a-z0-9]+", snippet.lower()))
+        return bool(words & (_TRUE_TOKENS if value else _FALSE_TOKENS))
+    if spec.type is FieldType.DATE:
+        c_val = compact(str(value))
+        if c_val and c_val in compact(snippet):
+            return True
+        parts = re.findall(r"\d+", str(value))
+        snippet_nums = re.findall(r"\d+", snippet)
+        return len(parts) == 3 and all(
+            p.lstrip("0") in [s.lstrip("0") for s in snippet_nums] for p in parts
+        )
+    return False
+
+
+def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
+    if raw is None or raw == NA:
+        return NA
+    if spec.type is FieldType.INTEGER:
+        if isinstance(raw, bool):
+            raise ValueError(f"field '{spec.name}' expects integer, got bool")
+        if isinstance(raw, int):
+            return raw
+        if isinstance(raw, float) and raw.is_integer():
+            return int(raw)
+        raise ValueError(f"field '{spec.name}' expects integer, got {raw!r}")
+    if spec.type is FieldType.NUMBER:
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError(f"field '{spec.name}' expects number, got {raw!r}")
+        return float(raw) if isinstance(raw, float) else raw
+    if spec.type is FieldType.BOOLEAN:
+        if not isinstance(raw, bool):
+            raise ValueError(f"field '{spec.name}' expects boolean, got {raw!r}")
+        return raw
+    if spec.type is FieldType.DATE:
+        if not isinstance(raw, str):
+            raise ValueError(f"field '{spec.name}' expects ISO date string, got {raw!r}")
+        date.fromisoformat(raw.strip())
+        return raw.strip()
+    if spec.type is FieldType.STRING:
+        if not isinstance(raw, str):
+            raise ValueError(f"field '{spec.name}' expects string, got {raw!r}")
+        cleaned = raw.strip()
+        return cleaned if cleaned else NA
+    return raw
+
+
+# ----------------------------------------------------------------------- agent
+
+
+class ExtractionAgent:
+    """Extracts YAML schema fields from one datasheet PDF for one target model."""
+
+    name = "extraction"
+
+    def __init__(
+        self,
+        pdf_reader: PDFReader,
+        llm: LLMProvider,
+        schema: ExtractionSchema,
+        *,
+        max_retries: int = 2,
+        temperature: float = 0.0,
+    ) -> None:
+        self.pdf_reader = pdf_reader
+        self.llm = llm
+        self.schema = schema
+        self.max_retries = max_retries
+        self.temperature = temperature
+
+    def build_prompt(self, model: CleanedModel, pages: list[PageContent]) -> str:
+        schema_lines = []
+        for f in self.schema.fields:
+            unit = f.unit or "none"
+            syns = ", ".join(f.synonyms) if f.synonyms else "none"
+            req = "required" if f.required else "optional"
+            schema_lines.append(
+                f"- {f.name} ({f.type.value}, unit={unit}, {req}): {f.description} "
+                f"[synonyms: {syns}]"
+            )
+        doc_text = format_pages_for_prompt(pages)
+        return (
+            f"Target product:\n"
+            f"- Manufacturer: {model.manufacturer}\n"
+            f"- Model: {model.model}\n\n"
+            "Task: Extract the technical datasheet fields below ONLY for the exact target model.\n"
+            "Rules:\n"
+            "1. Family datasheets contain multiple model columns and merged cells ('←'). "
+            "Pick ONLY the target model's column. Some tables do not repeat the model header; "
+            "use the table's inherited headers when shown, or skip if ambiguous.\n"
+            "2. If the target model is not in the PDF, or a field is missing/ambiguous for that "
+            'model, set value to "NA" (with page=null, snippet=null, confidence=0.0).\n'
+            "3. Every non-NA value MUST match the schema field type and unit, and MUST include "
+            "the 1-based page number and a verbatim snippet copied from that page's RAW PAGE TEXT "
+            "or table text showing that value.\n"
+            "4. Never guess or invent values.\n\n"
+            "Schema fields:\n" + "\n".join(schema_lines) + "\n\n"
+            'Answer ONLY JSON matching {"values": [{"field": str, "value": scalar|"NA", '
+            '"unit": str|null, "page": int|null, "snippet": str|null, "confidence": float}]}.\n\n'
+            f"Datasheet content:\n{doc_text}"
+        )
+
+    def run(self, model: CleanedModel, pdf_path: Path) -> ExtractionResult:
+        start = time.perf_counter()
+        pdf_path = Path(pdf_path)
+        pages = self.pdf_reader.read_pages(pdf_path)
+        source_file = str(pdf_path)
+        page_by_num = {p.page: p for p in pages}
+
+        prompt = self.build_prompt(model, pages)
+        json_schema = _LLMExtractionResponse.model_json_schema()
+
+        tokens_in = 0
+        tokens_out = 0
+        llm_model: str | None = None
+        parsed_entries: dict[str, tuple[Scalar, _LLMFieldEntry]] | None = None
+        last_error: str = ""
+
+        for _ in range(self.max_retries + 1):
+            resp = self.llm.complete(
+                prompt,
+                json_schema=json_schema,
+                temperature=self.temperature,
+            )
+            llm_model = resp.model
+            tokens_in += resp.tokens_in
+            tokens_out += resp.tokens_out
+            try:
+                parsed_entries = self._parse_and_validate(resp.text)
+                break
+            except (ValueError, ValidationError) as exc:
+                last_error = str(exc)
+                prompt = (
+                    f"{prompt}\n\nYour previous answer was invalid ({last_error}). "
+                    "Return valid JSON conforming to the schema."
+                )
+
+        if parsed_entries is None:
+            raise ValueError(
+                f"Extraction LLM output failed validation after {self.max_retries + 1} "
+                f"attempts: {last_error}"
+            )
+
+        values: dict[str, ExtractedValue] = {}
+        for spec in self.schema.fields:
+            if spec.name not in parsed_entries:
+                values[spec.name] = ExtractedValue.na(spec.name, source_file=source_file)
+                continue
+            coerced, entry = parsed_entries[spec.name]
+            values[spec.name] = self._verify_entry(coerced, entry, spec, page_by_num, source_file)
+
+        return ExtractionResult(
+            model_id=model.model_id,
+            source_file=source_file,
+            values=values,
+            llm_model=llm_model,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
+            latency_s=round(time.perf_counter() - start, 4),
+        )
+
+    def _parse_and_validate(self, raw_text: str) -> dict[str, tuple[Scalar, _LLMFieldEntry]]:
+        payload = _LLMExtractionResponse.model_validate(json.loads(raw_text))
+        known = {f.name: f for f in self.schema.fields}
+        out: dict[str, tuple[Scalar, _LLMFieldEntry]] = {}
+        for entry in payload.values:
+            if entry.field not in known:
+                raise ValueError(f"unknown schema field {entry.field!r}")
+            if entry.field in out:
+                raise ValueError(f"duplicate schema field {entry.field!r}")
+            coerced = _coerce_value(entry.value, known[entry.field])
+            out[entry.field] = (coerced, entry)
+        return out
+
+    @staticmethod
+    def _verify_entry(
+        value: Scalar,
+        entry: _LLMFieldEntry,
+        spec: FieldSpec,
+        page_by_num: dict[int, PageContent],
+        source_file: str,
+    ) -> ExtractedValue:
+        if value == NA:
+            return ExtractedValue.na(spec.name, source_file=source_file)
+        if entry.page is None or entry.page not in page_by_num:
+            return ExtractedValue.na(spec.name, source_file=source_file)
+        if not entry.snippet or not entry.snippet.strip():
+            return ExtractedValue.na(spec.name, source_file=source_file)
+        page = page_by_num[entry.page]
+        if not _snippet_on_page(entry.snippet, page):
+            return ExtractedValue.na(spec.name, source_file=source_file)
+        if not _snippet_supports_value(value, spec, entry.snippet):
+            return ExtractedValue.na(spec.name, source_file=source_file)
+        return ExtractedValue(
+            field=spec.name,
+            value=value,
+            unit=entry.unit if entry.unit is not None else spec.unit,
+            source_file=source_file,
+            page=entry.page,
+            snippet=entry.snippet.strip(),
+            confidence=entry.confidence,
+            verified=False,
+        )

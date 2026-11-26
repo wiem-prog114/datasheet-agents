@@ -31,4 +31,16 @@ next run retries from `last_good_status` (search is not redone) up to
 `--max-attempts`.
 
 ## Person B — understanding
-ExtractionAgent, ValidationAgent: documented by Person B.
+
+| Agent | Input | Output | LLM | Why it exists |
+|---|---|---|---|---|
+| ExtractionAgent (`agents/extraction.py`) | `CleanedModel`, `pdf_path` | `ExtractionResult` (values keyed by schema field, tokens, latency) | yes | Reads pages via `PDFReader`, clarifies multi-model/merged tables, fills the YAML `ExtractionSchema` for one target model, and verifies quotes in code. |
+
+### Extraction verification & known limitation
+`ExtractionAgent` checks every non-`NA` value in code before returning it:
+1. The cited 1-based `page` exists and the `snippet` appears verbatim (whitespace-normalized) on that page's text or table cells.
+2. The `snippet` actually supports the returned `value` (handling formatted numbers like `"5,000"` = `5000`, compact codes like `"IP 66"` = `IP66`, range bounds like `"65 - 600"` for max `600`, and phase notation like `"1~"` = `1`). Any unsupported or unquoted value is downgraded to `NA`.
+
+**Important limitation:** These checks only prove that the value and quote appear on that page and agree with each other — **they cannot prove that the value came from the correct model column** in a multi-column family datasheet (for instance, picking a sibling model's column on the same page still produces a real quote that supports that sibling's value). Detecting wrong-column picks belongs to downstream cross-checks (e.g. `ValidationAgent` checking CSV rated power and variant column alignment).
+
+ValidationAgent: documented by Person B when implemented.
