@@ -23,18 +23,27 @@ python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy SQLAlch
 
 ## LLM (Gemini)
 
-`LLM_PROVIDER=gemini` uses `adapters/gemini_llm.py` (official `google-genai` SDK).
-In `.env` set `LLM_MODEL` (any Gemini model name from Google AI Studio) and
-`LLM_API_KEY` (AI Studio key). Nothing is hardcoded and the key is never logged.
+Acquisition uses heuristic ranking by default (`--no-llm`), even if Gemini is
+configured. To opt in, set `LLM_PROVIDER=gemini` (the default provider),
+`LLM_MODEL` (a Gemini model that supports structured output), and `LLM_API_KEY`
+(AI Studio key) in `.env`, then run:
+
+```powershell
+$env:SEARCH_PROVIDER = "mock"
+python -m orchestrator acquire --llm --input tests/samples/models_sample.csv --limit 3 --data-dir data/demo-llm
+```
+
+Search still uses mock candidates. Gemini receives the manufacturer, model, and
+candidate URLs, titles, and snippets for ranking. Use a separate data directory
+to compare rankings: switching flags does not rerank jobs that finished search.
 
 - Successful answers are cached in `DATA_DIR/cache/llm/` (one JSON per
-  model + prompt + system + schema + temperature); re-runs cost no quota.
-  Delete that folder to force fresh calls.
+  model + prompt + system + schema + temperature); cache hits make no API call.
 - Transient errors (429, 5xx, timeouts) are retried with exponential backoff
   (default 4 attempts); SDK-level retries are disabled to avoid double retries.
-- Missing/invalid key or unknown model raises `LLMConfigError` immediately.
-- Tests use a fake client and make no network calls. The acquisition CLI is
-  still fully offline (heuristic ranking) until the LLM is wired into it.
+- Missing local configuration prevents `--llm` from starting. API call failures
+  fail only the affected job; malformed ranking responses are retried twice,
+  then fall back to heuristics. Tests use fakes and make no Gemini API calls.
 
 ## Test and lint
 

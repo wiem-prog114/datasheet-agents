@@ -10,7 +10,7 @@ orchestrator, the only component that knows the pipeline order.
 flowchart LR
     CSV[(input CSV)] --> O[Orchestrator]
     O --> C[CleaningAgent<br/>no LLM]
-    C --> S[SearchAgent<br/>LLM ranks]
+    C --> S[SearchAgent<br/>heuristic or opt-in Gemini ranking]
     S --> D[DownloadAgent<br/>no LLM]
     D --> E[ExtractionAgent<br/>LLM + YAML schema]
     E --> V[ValidationAgent<br/>code first]
@@ -62,7 +62,7 @@ classDiagram
 
 | Port | Phase 0 adapter | Later |
 |---|---|---|
-| LLMProvider | – | Gemini (free tier) + backoff + on-disk cache |
+| LLMProvider | – | Gemini (backoff + on-disk cache), available via `acquire --llm` |
 | SearchProvider | `MockSearchProvider` (tests/samples) | real search API + cache |
 | Downloader | `MockDownloader` (`mock://samples/…`) | httpx, rate limit, robots.txt |
 | PDFReader / OCRProvider | – | PyMuPDF + pdfplumber / Tesseract |

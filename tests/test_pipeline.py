@@ -1,10 +1,13 @@
 import csv
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from typer.testing import CliRunner
 
 from adapters.csv_input import read_models
+from adapters.gemini_llm import GeminiLLMProvider
 from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
 from adapters.sqlite_job_store import SQLiteJobStore
@@ -121,11 +124,21 @@ def test_max_attempts_stops_retrying(env):
     assert p.run() == []  # max_attempts=2 reached
 
 
-def test_cli_acquire_demo(samples_dir: Path, tmp_path: Path, monkeypatch):
+@pytest.fixture
+def cli_env(monkeypatch):
+    monkeypatch.setattr("orchestrator.cli.load_dotenv", lambda **kwargs: None)
+    monkeypatch.setattr(
+        GeminiLLMProvider, "_make_client", Mock(side_effect=AssertionError("Use a fake client"))
+    )
     monkeypatch.setenv("SEARCH_PROVIDER", "mock")
-    monkeypatch.chdir(tmp_path)  # no stray .env picked up from the repo
-    out = tmp_path / "acq.csv"
-    args = [
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("LLM_API_KEY", "fake-cli-key")
+
+
+@pytest.fixture
+def cli_args(samples_dir, tmp_path, cli_env):
+    return [
         "acquire",
         "--input",
         str(samples_dir / "models_sample.csv"),
@@ -136,33 +149,133 @@ def test_cli_acquire_demo(samples_dir: Path, tmp_path: Path, monkeypatch):
         "--samples-dir",
         str(samples_dir),
         "--out",
-        str(out),
+        str(tmp_path / "acq.csv"),
     ]
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-llm"]])
+def test_cli_acquire_demo(cli_args, tmp_path, monkeypatch, flags):
+    factory = Mock(side_effect=AssertionError("Gemini must stay disabled"))
+    monkeypatch.setattr(GeminiLLMProvider, "from_settings", factory)
+    args = cli_args + flags
     res = CliRunner().invoke(app, args)
     assert res.exit_code == 0, res.output
-    with out.open(encoding="utf-8-sig", newline="") as fh:
+    with (tmp_path / "acq.csv").open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh, delimiter=";"))
     assert [r["status"] for r in rows] == ["DOWNLOADED", "DOWNLOADED", "NOT_FOUND"]
+    assert all(r["ranked_by"] == "heuristic" for r in rows)
     assert Path(rows[0]["pdf_path"]).is_file()
 
     again = CliRunner().invoke(app, args)  # resume: no error, same result
     assert again.exit_code == 0 and "DOWNLOADED" in again.output
+    factory.assert_not_called()
 
     st = CliRunner().invoke(app, ["status", "--data-dir", str(tmp_path / "data")])
     assert "NOT_FOUND" in st.output
 
 
-def test_cli_rejects_unimplemented_search_provider(samples_dir, tmp_path, monkeypatch):
+def test_cli_rejects_unimplemented_search_provider(cli_args, monkeypatch):
     monkeypatch.setenv("SEARCH_PROVIDER", "bing")
-    monkeypatch.chdir(tmp_path)
-    res = CliRunner().invoke(
-        app,
-        [
-            "acquire",
-            "--input",
-            str(samples_dir / "models_sample.csv"),
-            "--data-dir",
-            str(tmp_path / "d"),
-        ],
+    res = CliRunner().invoke(app, cli_args)
+    assert res.exit_code == 2
+    assert "SEARCH_PROVIDER" in res.output
+
+
+@pytest.mark.parametrize("variable", ["LLM_MODEL", "LLM_API_KEY", "LLM_PROVIDER"])
+def test_cli_reports_invalid_gemini_settings(cli_args, tmp_path, monkeypatch, variable):
+    monkeypatch.setenv(variable, "" if variable != "LLM_PROVIDER" else "fake-private-value")
+    res = CliRunner().invoke(app, cli_args + ["--llm"])
+    assert res.exit_code == 2
+    assert variable in res.output and "--no-llm" in res.output
+    assert "fake-private-value" not in res.output
+    assert not (tmp_path / "data" / "jobs.sqlite").exists()
+
+
+def test_cli_hides_sdk_initialization_details(cli_args, monkeypatch):
+    monkeypatch.setattr(
+        GeminiLLMProvider, "_make_client", Mock(side_effect=RuntimeError("fake-cli-key"))
     )
-    assert res.exit_code != 0
+    res = CliRunner().invoke(app, cli_args + ["--llm"])
+    assert res.exit_code == 2
+    assert "Could not initialize the Gemini client" in res.output
+    assert "fake-cli-key" not in res.output
+
+
+@pytest.fixture
+def fake_gemini(monkeypatch):
+    def install(*outcomes):
+        usage = SimpleNamespace(prompt_token_count=7, candidates_token_count=3)
+        generate = Mock(
+            side_effect=[
+                SimpleNamespace(text=outcome, usage_metadata=usage)
+                if isinstance(outcome, str)
+                else outcome
+                for outcome in outcomes
+            ]
+        )
+        client = SimpleNamespace(models=SimpleNamespace(generate_content=generate))
+        monkeypatch.setattr(GeminiLLMProvider, "_make_client", Mock(return_value=client))
+        return generate
+
+    return install
+
+
+def _saved_jobs(tmp_path):
+    store = SQLiteJobStore(tmp_path / "data" / "jobs.sqlite")
+    try:
+        return store.list_jobs()
+    finally:
+        store.close()
+
+
+def test_cli_gemini_retry_and_resume(cli_args, tmp_path, monkeypatch, fake_gemini):
+    ranking = '{"ranking": [{"index": 0, "score": 0.8, "reason": "fake Gemini ranking"}]}'
+    generate = fake_gemini("not JSON", ranking, ranking)
+    with monkeypatch.context() as patch:
+        patch.setattr(MockDownloader, "download", Mock(side_effect=RuntimeError("download down")))
+        res = CliRunner().invoke(app, cli_args + ["--llm"])
+    assert res.exit_code == 0, res.output
+    assert generate.call_count == 3  # two answers for Acme, one for Volta, none for NOT_FOUND
+    assert all(call.kwargs["model"] == "test-model" for call in generate.call_args_list)
+    assert "previous answer was invalid" in generate.call_args_list[1].kwargs["contents"]
+    assert len(list((tmp_path / "data" / "cache" / "llm").glob("*.json"))) == 3
+
+    before = _saved_jobs(tmp_path)
+    assert [j.status for j in before] == [JobStatus.FAILED, JobStatus.FAILED, JobStatus.NOT_FOUND]
+    assert before[0].last_good_status is JobStatus.SEARCHED
+    assert before[0].data["ranked_by"] == "llm"
+    assert before[0].data["search_llm_tokens"] == 20
+    assert before[0].data["candidates"][0]["reason"] == "fake Gemini ranking"
+
+    res = CliRunner().invoke(app, cli_args + ["--no-llm"])
+    assert res.exit_code == 0, res.output
+    after = _saved_jobs(tmp_path)
+    assert [j.status for j in after] == [
+        JobStatus.DOWNLOADED,
+        JobStatus.DOWNLOADED,
+        JobStatus.NOT_FOUND,
+    ]
+    for key in ("ranked_by", "search_llm_tokens", "candidates"):
+        assert after[0].data[key] == before[0].data[key]
+
+    calls = generate.call_count
+    res = CliRunner().invoke(app, cli_args + ["--llm"])
+    assert res.exit_code == 0, res.output
+    assert generate.call_count == calls
+    assert _saved_jobs(tmp_path) == after  # Job states and persisted ranking/token metadata.
+
+
+def test_cli_gemini_failure_isolation_and_fallback(cli_args, tmp_path, fake_gemini):
+    error = RuntimeError("provider call failed")
+    error.code = 400
+    generate = fake_gemini(error, "bad JSON", "bad JSON", "bad JSON")
+    res = CliRunner().invoke(app, cli_args + ["--llm"])
+    assert res.exit_code == 0, res.output
+    failed, downloaded, not_found = _saved_jobs(tmp_path)
+    assert failed.status is JobStatus.FAILED and failed.last_good_status is JobStatus.PENDING
+    assert "LLMCallError" in failed.last_error
+    assert downloaded.status is JobStatus.DOWNLOADED
+    assert downloaded.data["ranked_by"] == "heuristic"
+    assert downloaded.data["search_llm_tokens"] == 30
+    assert not_found.status is JobStatus.NOT_FOUND
+    assert generate.call_count == 4
