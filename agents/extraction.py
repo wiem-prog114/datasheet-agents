@@ -31,7 +31,21 @@ from ports.llm import LLMProvider
 from ports.pdf_reader import PDFReader
 
 _MODEL_HEADER_PREFIX_WORDS = frozenset(
-    {"", "model", "models", "type", "variant", "modell", "modèle"}
+    {
+        "",
+        "model",
+        "models",
+        "type",
+        "variant",
+        "modell",
+        "modèle",
+        "peripherals",
+        "peripheral",
+        "features",
+        "parameter",
+        "device",
+        "part",
+    }
 )
 _TRUE_TOKENS = frozenset({"true", "yes", "integrated", "included", "available", "ja", "oui", "1"})
 _FALSE_TOKENS = frozenset({"false", "no", "none", "not", "nein", "non", "0"})
@@ -121,9 +135,22 @@ def _guess_value_start(rows: list[list[str | None]]) -> int:
     # Check if col 0 is mostly empty (rotated section sidebar) while col 1 holds labels.
     col0_filled = sum(r[0] is not None for r in rows)
     col1_filled = sum(r[1] is not None for r in rows)
-    label_col = 1 if col0_filled <= max(1, len(rows) // 3) and col1_filled > col0_filled else 0
+    if col0_filled <= max(1, len(rows) // 3) and (
+        col1_filled > col0_filled
+        or (col1_filled == col0_filled and width >= 4 and rows[0][1] is None and rows[0][2] is None)
+    ):
+        label_col = 1
+    else:
+        label_col = 0
     cand = label_col + 1
     if cand + 1 < width:
+        # Sub-label column (row 0 empty in col 1 while data rows indent sub-labels under col 0).
+        if (
+            label_col == 0
+            and rows[0][cand] is None
+            and any(r[0] is None and r[cand] is not None for r in rows[1:])
+        ):
+            return cand + 1
         # Short tokens (<= 8 chars, e.g. 'W', 'V', '%') in cand indicate a unit column.
         col_vals = [r[cand] for r in rows if r[cand] is not None]
         if (
@@ -155,16 +182,25 @@ def _detect_model_header(
 
     Returns ``(header_row_idx, distinct_model_names, expanded_col_headers)`` or ``None``.
     """
-    for idx in range(min(2, len(rows))):
+    if len(rows) < 2:
+        return None
+    for idx in range(2):
         row = rows[idx]
         prefix = [c or "" for c in row[:val_start]]
-        if not all(p.lower() in _MODEL_HEADER_PREFIX_WORDS for p in prefix):
-            continue
         tail = row[val_start:]
         non_empty = [c for c in tail if c is not None]
         if len(non_empty) < 2 or len(set(non_empty)) != len(non_empty):
             continue
         if _looks_like_repeating_subheader(tail):
+            continue
+        prefix_ok = all(p.lower() in _MODEL_HEADER_PREFIX_WORDS for p in prefix)
+        top_alpha_header = (
+            idx == 0
+            and sum(bool(p) for p in prefix) <= 1
+            and len(non_empty) >= 3
+            and all(any(ch.isalpha() for ch in c) for c in non_empty)
+        )
+        if not (prefix_ok or top_alpha_header):
             continue
         expanded: list[str] = []
         current = ""
@@ -460,8 +496,13 @@ class ExtractionAgent:
             "Task: Extract the technical datasheet fields below ONLY for the exact target model.\n"
             "Rules:\n"
             "1. Family datasheets contain multiple model columns and merged cells ('←'). "
-            "Pick ONLY the target model's column. Some tables do not repeat the model header; "
-            "use the table's inherited headers when shown, or skip if ambiguous.\n"
+            "Pick ONLY the target model's column, preferring an exact column name over a "
+            "wildcard column. Lowercase 'x' in a column header acts as a single-character "
+            "wildcard (matching one letter/digit of the target model). If a wildcard column "
+            "splits into multiple sub-columns with different values, only pick one if the "
+            "datasheet shows which sub-column belongs to the target model; otherwise return "
+            '"NA". Some tables do not repeat the model header; use the table\'s inherited '
+            "headers when shown, or skip if ambiguous.\n"
             "2. If the target model is not in the PDF, or a field is missing/ambiguous for that "
             'model, set value to "NA" (with page=null, snippet=null, confidence=0.0).\n'
             "3. Every non-NA value MUST match the schema field type and unit, and MUST include "

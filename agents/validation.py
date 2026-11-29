@@ -56,6 +56,7 @@ class ValidationRules(_Frozen):
     version: str = "1"
     power_tolerance: float = Field(default=0.05, ge=0.0, le=1.0)
     csv_crosschecks: tuple[CSVCrosscheckRule, ...] = ()
+    family_qualifier_words: tuple[str, ...] = ()
     ranges: dict[str, RangeRule] = Field(default_factory=dict)
 
 
@@ -78,9 +79,24 @@ def _convert_unit(value: float, from_unit: str | None, to_unit: str | None) -> f
     return value * mult if mult is not None else None
 
 
+def _wildcard_x_matches(pdf_tok: str, target_tok: str) -> bool:
+    """Match lowercase 'x' in ``pdf_tok`` as a single-character wildcard [A-Za-z0-9]."""
+    if "x" not in pdf_tok or len(pdf_tok) < 4:
+        return False
+    if sum(ch != "x" for ch in pdf_tok if ch.isalnum()) < 2:
+        return False
+    pattern = "".join(r"[A-Za-z0-9]" if ch == "x" else re.escape(ch) for ch in pdf_tok)
+    return re.fullmatch(pattern, target_tok, re.IGNORECASE) is not None
+
+
 def _token_present(token: str, full_text: str) -> bool:
     pattern = rf"(?<![A-Za-z0-9.]){re.escape(token)}(?![A-Za-z0-9.])"
-    return re.search(pattern, full_text, re.IGNORECASE) is not None
+    if re.search(pattern, full_text, re.IGNORECASE) is not None:
+        return True
+    for m in re.finditer(r"[A-Za-z0-9.-]+", full_text):
+        if _wildcard_x_matches(m.group(0), token):
+            return True
+    return False
 
 
 def _missing_model_tokens(model_name: str, pages: list[PageContent]) -> list[str]:
@@ -138,7 +154,10 @@ def _find_matching_table_row(
 
 
 _RANGE_RE = re.compile(
-    r"(?<![A-Za-z0-9.])([+-]?\d+(?:[.,]\d+)*)\s*(?:-|–|to)\s*([+-]?\d+(?:[.,]\d+)*)"
+    r"(?<![A-Za-z0-9.])([+-]?\d+(?:[.,]\d+)*)"
+    r"(?:\s*(?:%|°C|[kKmMgG]?(?:[WwVvAa]+|[Hh][Zz]|[Bb])|[mMuUµ]?[sS]))?"
+    r"\s*(?:-|–|to)\s*"
+    r"([+-]?\d+(?:[.,]\d+)*)"
 )
 _PAIR_RE = re.compile(r"(?<![A-Za-z0-9.])(\d+(?:[.,]\d+)*)\s*/\s*(\d+(?:[.,]\d+)*)")
 _TILDE_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(\d+)\s*~")
@@ -397,6 +416,30 @@ class ValidationAgent:
                         value=ev.value,
                     )
                 )
+
+            if self.rules.family_qualifier_words and ev.snippet:
+                matched_phrases = [
+                    phrase
+                    for phrase in self.rules.family_qualifier_words
+                    if re.search(
+                        rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])",
+                        ev.snippet,
+                        re.IGNORECASE,
+                    )
+                ]
+                if matched_phrases:
+                    issues.append(
+                        ValidationIssue(
+                            model_id=result.model_id,
+                            field=field_name,
+                            severity=Severity.WARNING,
+                            reason=(
+                                f"quote contains family/ceiling phrasing ({matched_phrases[0]!r}); "
+                                "verify value applies to target model"
+                            ),
+                            value=ev.value,
+                        )
+                    )
 
         checked_result = result.model_copy(update={"values": checked})
         return ValidationOutput(result=checked_result, issues=issues)

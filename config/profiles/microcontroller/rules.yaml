@@ -2,6 +2,7 @@
 version: "1"
 power_tolerance: 0.05
 csv_crosschecks: []
+family_qualifier_words: ["up to", "family", "series", "depending on"]
 ranges:
   max_clock_mhz:
     unit: MHz

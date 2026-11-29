@@ -312,3 +312,39 @@ def test_eval_runner_supports_microcontroller_profile(tmp_path: Path):
     assert report.overall.precision == 1.0
     assert report.overall.recall == 1.0
     assert (out_dir / "eval_report.md").is_file()
+
+
+@pytest.mark.skipif(
+    not Path("data/pdfs/stm32_20.pdf").is_file(), reason="local stm32_20.pdf not present"
+)
+def test_optional_local_mcu_pdf_table_headers_and_wildcard_validation():
+    schema, rules = load_profile("microcontroller")
+    pages = PyMuPDFReader().read_pages(Path("data/pdfs/stm32_20.pdf"))
+    prompt = ExtractionAgent(PyMuPDFReader(), _FakeLLM("{}"), schema).build_prompt(
+        CleanedModel(
+            model_id="st__stm32f407vg",
+            manufacturer="ST",
+            model="STM32F407VG",
+            source_row=1,
+        ),
+        pages[14:16],
+    )
+    assert "Table 1 (model headers:" in prompt
+    assert "STM32F407Vx" in prompt
+    assert "(unlabelled columns)" not in prompt
+
+    # Model presence check succeeds via lowercase-x wildcard STM32F407Vx / STM32F407xx
+    empty_res = ExtractionResult(
+        model_id="st__stm32f407vg", source_file="data/pdfs/stm32_20.pdf", values={}
+    )
+    val = ValidationAgent(schema, rules).run(
+        empty_res,
+        CleanedModel(
+            model_id="st__stm32f407vg",
+            manufacturer="ST",
+            model="STM32F407VG",
+            source_row=1,
+        ),
+        pages,
+    )
+    assert val.issues == []

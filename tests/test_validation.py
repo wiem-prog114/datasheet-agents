@@ -342,3 +342,75 @@ def test_nominal_ac_voltage_flags_dual_voltage_source():
     assert out.issues[0].severity is Severity.WARNING
     assert out.issues[0].field == "nominal_ac_voltage"
     assert "220/230" in out.issues[0].reason
+
+
+def test_lowercase_x_wildcard_matching_and_case_sensitivity():
+    schema = load_schema()
+    rules = ValidationRules()
+    agent = ValidationAgent(schema, rules)
+    res = ExtractionResult(model_id="test__model", source_file="dummy.pdf", values={})
+
+    # Lowercase 'x' matches 1 char: Dev-100Vx -> Dev-100VG
+    ok_pages = [PageContent(page=1, text="Features for Dev-100Vx and Dev-100xx")]
+    assert agent.run(res, _model(name="Dev-100VG", ac_power_w=None), ok_pages).issues == []
+
+    # Too many chars (Dev-100VGT vs Dev-100Vx) -> missing token warning
+    too_long = agent.run(res, _model(name="Dev-100VGT", ac_power_w=None), ok_pages)
+    assert len(too_long.issues) == 1 and too_long.issues[0].field is None
+
+    # Uppercase 'X' is NOT a wildcard: Dev-100VX does not match Dev-100VG
+    upper_pages = [PageContent(page=1, text="Features for Dev-100VX")]
+    upper_out = agent.run(res, _model(name="Dev-100VG", ac_power_w=None), upper_pages)
+    assert len(upper_out.issues) == 1 and upper_out.issues[0].field is None
+
+
+def test_unit_bearing_range_no_multicolumn_warning_and_family_qualifier_warning():
+    schema = load_schema()
+    rules = ValidationRules(family_qualifier_words=("up to", "family"))
+    pages = [
+        PageContent(
+            page=1,
+            text=("Dev-100VG\nOperating voltage: 1.8 V to 3.6 V\nFrequency: up to 168 MHz\n"),
+        )
+    ]
+    res = ExtractionResult(
+        model_id="test__model",
+        source_file="dummy.pdf",
+        values={
+            "nominal_ac_voltage": _ev(
+                "nominal_ac_voltage", 1.8, unit="V", snippet="Operating voltage: 1.8 V to 3.6 V"
+            ),
+            "rated_ac_power": _ev(
+                "rated_ac_power", 168, unit="W", snippet="Frequency: up to 168 MHz"
+            ),
+        },
+    )
+    out = ValidationAgent(schema, rules).run(res, _model(name="Dev-100VG", ac_power_w=None), pages)
+    assert [i.field for i in out.issues] == ["rated_ac_power"]
+    assert "up to" in out.issues[0].reason
+
+
+def test_wildcard_subcolumns_with_two_values_emit_warning():
+    schema = load_schema()
+    rules = ValidationRules()
+    pages = [
+        PageContent(
+            page=1,
+            text="Dev-100VG\nFlash: 512 1024",
+            tables=[
+                [
+                    ["Peripherals", None, "Dev-100Vx", None],
+                    ["Flash", None, "512", "1024"],
+                ]
+            ],
+        )
+    ]
+    res = ExtractionResult(
+        model_id="test__model",
+        source_file="dummy.pdf",
+        values={"rated_ac_power": _ev("rated_ac_power", 1024, unit="W", snippet="Flash 512 1024")},
+    )
+    out = ValidationAgent(schema, rules).run(res, _model(name="Dev-100VG", ac_power_w=None), pages)
+    assert len(out.issues) == 1
+    assert out.issues[0].severity is Severity.WARNING
+    assert "different values across columns" in out.issues[0].reason

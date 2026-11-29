@@ -363,3 +363,42 @@ def test_optional_local_family_datasheet_prompt_smoke():
     )
     assert "Table 1 (model headers: 4.6 | 5.0 | 6.0):" in prompt
     assert "Table 2 (inherited model headers: 4.6 | 5.0 | 6.0):" in prompt
+
+
+def test_sublabel_table_with_wildcard_header_and_inverter_generated_tables():
+    # 1. Generic sub-label table (col 0 = category, col 1 = sub-label, col 2+ = variants)
+    sublabel_page = PageContent(
+        page=1,
+        text="Peripherals Dev-100RG Dev-100Vx",
+        tables=[
+            [
+                ["Peripherals", None, "Dev-100RG", "Dev-100Vx", None],
+                ["Flash", None, "512", "512", "1024"],
+                ["SRAM", "System", "192", None, None],
+                [None, "Backup", "4", None, None],
+            ]
+        ],
+    )
+    rendered_sub = format_pages_for_prompt([sublabel_page])
+    assert "Table 1 (model headers: Dev-100RG | Dev-100Vx):" in rendered_sub
+    assert "Dev-100Vx | Dev-100Vx" in rendered_sub
+
+    # 2. Generated inverter tables (numeric model headers + rotated sidebar + unit column)
+    inv_page = PageContent(
+        page=1,
+        text="Inverter 3.0 3.6 4.0",
+        tables=[
+            [
+                [None, None, None, "Series X", None, None],
+                [None, None, None, "3.0", "3.6", "4.0"],
+                ["Input", "Max DC", "V", "600", "600", "600"],
+            ],
+            [
+                ["Output", "AC rated power", "W", "3,000", "3,680", "4,000"],
+                [None, "Grid", "V", "230", None, None],
+            ],
+        ],
+    )
+    rendered_inv = format_pages_for_prompt([inv_page])
+    assert "Table 1 (model headers: 3.0 | 3.6 | 4.0):" in rendered_inv
+    assert "Table 2 (inherited model headers: 3.0 | 3.6 | 4.0):" in rendered_inv
