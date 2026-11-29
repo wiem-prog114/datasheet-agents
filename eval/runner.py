@@ -26,7 +26,12 @@ from adapters.gemini_llm import GeminiLLMProvider
 from adapters.ocr_tesseract import TesseractOCRProvider, parse_ocr_languages
 from adapters.pdf_reader import PyMuPDFReader
 from adapters.profile_loader import DEFAULT_PROFILE, load_profile
-from agents.extraction import ExtractionAgent, parse_number_token
+from agents.extraction import (
+    DEFAULT_MAX_CHARS,
+    DEFAULT_MAX_PAGES,
+    ExtractionAgent,
+    parse_number_token,
+)
 from agents.validation import ValidationAgent, ValidationRules
 from config.settings import Settings
 from domain.models import NA, CleanedModel, ExtractedValue, LLMResponse, Severity
@@ -91,6 +96,8 @@ class FieldMetrics(_Frozen):
     page_accuracy: float | None = None
     ocr_warnings: int = 0
     ocr_notes: str = ""
+    pages_sent: str = ""
+    page_selection_note: str = ""
     warnings: int = 0
 
 
@@ -113,6 +120,8 @@ class ModelEvalResult(_Frozen):
     page_accuracy: float | None = None
     ocr_warnings: int = 0
     ocr_notes: str = ""
+    pages_sent: str = ""
+    page_selection_note: str = ""
 
 
 class EvaluationReport(_Frozen):
@@ -306,6 +315,8 @@ def run_evaluation(
     llm: LLMProvider,
     ocr: OCRProvider | None = None,
     ocr_languages: tuple[str, ...] = ("eng",),
+    max_pages: int = DEFAULT_MAX_PAGES,
+    max_chars: int = DEFAULT_MAX_CHARS,
     profile: str = DEFAULT_PROFILE,
     schema: ExtractionSchema | None = None,
     rules: ValidationRules | None = None,
@@ -320,7 +331,15 @@ def run_evaluation(
     out_dir = Path(out_dir)
 
     tracker = _CacheTrackingLLM(llm)
-    extractor = ExtractionAgent(pdf_reader, tracker, schema, ocr=ocr, ocr_languages=ocr_languages)
+    extractor = ExtractionAgent(
+        pdf_reader,
+        tracker,
+        schema,
+        ocr=ocr,
+        ocr_languages=ocr_languages,
+        max_pages=max_pages,
+        max_chars=max_chars,
+    )
     validator = ValidationAgent(schema, rules)
 
     field_counts: dict[str, _Counts] = defaultdict(_Counts)
@@ -411,6 +430,12 @@ def run_evaluation(
                     fc.page_matches += 1
                     model_page_matches += 1
 
+        pages_sent_str = (
+            f"{', '.join(str(p) for p in extractor.last_selected_pages)} "
+            f"({len(extractor.last_selected_pages)}/{extractor.last_total_pages})"
+            if extractor.last_selected_pages
+            else ""
+        )
         model_results.append(
             ModelEvalResult(
                 model_id=gt.model_id,
@@ -430,6 +455,8 @@ def run_evaluation(
                 page_accuracy=_ratio(model_page_matches, model_page_checked),
                 ocr_warnings=len(extractor.last_ocr_warnings),
                 ocr_notes="; ".join(extractor.last_ocr_warnings),
+                pages_sent=pages_sent_str,
+                page_selection_note=extractor.last_page_selection_note or "",
             )
         )
 
@@ -586,6 +613,12 @@ def _render_markdown(report: EvaluationReport) -> str:
         for r in ocr_warned:
             lines.append(f"- **{r.model_id}** (`{r.pdf_file}`): {r.ocr_notes}")
 
+    page_skipped = [r for r in report.models if r.page_selection_note]
+    if page_skipped:
+        lines.extend(["", "## Page Selection (Long Datasheets)", ""])
+        for r in page_skipped:
+            lines.append(f"- **{r.model_id}** (`{r.pdf_file}`): {r.page_selection_note}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -600,6 +633,14 @@ def main(
         str,
         typer.Option("--ocr-lang", help="Tesseract OCR language(s), e.g. 'eng' or 'eng+deu'."),
     ] = "eng",
+    max_pages: Annotated[
+        int,
+        typer.Option("--max-pages", min=1, help="Max pages sent to LLM for long datasheets."),
+    ] = DEFAULT_MAX_PAGES,
+    max_chars: Annotated[
+        int,
+        typer.Option("--max-chars", min=1000, help="Max prompt chars sent to LLM for long PDFs."),
+    ] = DEFAULT_MAX_CHARS,
 ) -> None:
     """Run offline-capable evaluation against ground_truth.csv."""
     load_dotenv(override=False)
@@ -615,6 +656,8 @@ def main(
         llm=llm,
         ocr=ocr,
         ocr_languages=parse_ocr_languages(ocr_lang),
+        max_pages=max_pages,
+        max_chars=max_chars,
         profile=profile,
     )
     typer.echo(
@@ -624,6 +667,8 @@ def main(
     for r in report.models:
         if r.ocr_notes:
             typer.echo(f"  [WARNING] {r.model_id} (ocr): {r.ocr_notes}")
+        if r.page_selection_note:
+            typer.echo(f"  [WARNING] {r.model_id} (pages): {r.page_selection_note}")
 
 
 if __name__ == "__main__":

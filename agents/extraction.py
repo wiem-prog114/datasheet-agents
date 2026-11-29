@@ -478,6 +478,181 @@ def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
     return raw
 
 
+DEFAULT_MAX_PAGES = 15
+DEFAULT_MAX_CHARS = 100_000
+DEFAULT_KEEP_FIRST_PAGES = 2
+
+_FIELD_STOPWORDS = frozenset(
+    {
+        "max",
+        "min",
+        "count",
+        "rated",
+        "nominal",
+        "operating",
+        "supply",
+        "type",
+        "value",
+        "total",
+        "per",
+        "in",
+        "of",
+        "the",
+        "and",
+        "or",
+        # Common units so unit-only tokens never inflate page scores
+        "w",
+        "kw",
+        "mw",
+        "va",
+        "kva",
+        "mva",
+        "v",
+        "kv",
+        "mv",
+        "a",
+        "ma",
+        "hz",
+        "khz",
+        "mhz",
+        "ghz",
+        "kb",
+        "mb",
+        "gb",
+        "g",
+        "kg",
+        "c",
+        "mm",
+        "s",
+        "ms",
+        "us",
+    }
+)
+
+
+def _wildcard_x_matches(pdf_tok: str, target_tok: str) -> bool:
+    """Match lowercase 'x' in ``pdf_tok`` as a single-character wildcard [A-Za-z0-9]."""
+    if "x" not in pdf_tok or len(pdf_tok) < 4:
+        return False
+    if sum(ch != "x" for ch in pdf_tok if ch.isalnum()) < 2:
+        return False
+    pattern = "".join(r"[A-Za-z0-9]" if ch == "x" else re.escape(ch) for ch in pdf_tok)
+    return re.fullmatch(pattern, target_tok, re.IGNORECASE) is not None
+
+
+def _extract_schema_keywords(schema: ExtractionSchema) -> list[str]:
+    """Return distinctive lowercase keywords/synonyms from schema fields, dropping noise."""
+    keywords: list[str] = []
+    seen: set[str] = set()
+    unit_tokens = {f.unit.strip().lower() for f in schema.fields if f.unit and f.unit.strip()}
+
+    def _add(kw: str) -> None:
+        cleaned = _norm_ws(kw).lower()
+        if (
+            len(cleaned) <= 1
+            or cleaned in _FIELD_STOPWORDS
+            or cleaned in unit_tokens
+            or cleaned in seen
+        ):
+            return
+        seen.add(cleaned)
+        keywords.append(cleaned)
+
+    for spec in schema.fields:
+        for part in spec.name.split("_"):
+            _add(part)
+        for syn in spec.synonyms:
+            _add(syn)
+    return keywords
+
+
+def _page_searchable_text(page: PageContent) -> str:
+    parts = [page.text] if page.text else []
+    for table in page.tables:
+        for row in table:
+            cells = [_norm_ws(c) for c in row if c is not None and _norm_ws(c)]
+            if cells:
+                parts.append(" ".join(cells))
+    return _norm_ws(" ".join(parts))
+
+
+def score_page(
+    page: PageContent,
+    model: CleanedModel,
+    schema_keywords: list[str],
+) -> float:
+    """Score one page locally (no LLM) by schema keywords, model tokens, and tables."""
+    blob = _page_searchable_text(page)
+    if not blob:
+        return 0.0
+    blob_lower = blob.lower()
+    score = 0.0
+
+    # 1. Schema field fragments & synonyms (distinctive keywords only)
+    for kw in schema_keywords:
+        if kw in blob_lower:
+            score += 2.0 if " " in kw else 1.5
+
+    # 2. Target model tokens (exact or lowercase 'x' wildcard)
+    model_tokens = [t for t in re.split(r"[\s/]+", model.model.strip()) if len(t) > 1]
+    page_tokens = re.findall(r"[A-Za-z0-9.-]+", blob)
+    for m_tok in model_tokens:
+        exact_pat = rf"(?<![A-Za-z0-9.]){re.escape(m_tok)}(?![A-Za-z0-9.])"
+        if re.search(exact_pat, blob, re.IGNORECASE) is not None or any(
+            _wildcard_x_matches(p_tok, m_tok) for p_tok in page_tokens
+        ):
+            score += 4.0
+
+    # 3. Non-empty specification tables
+    non_empty_tables = sum(1 for t in page.tables if _clean_table(t))
+    score += non_empty_tables * 3.0
+    return score
+
+
+def select_pages(
+    pages: list[PageContent],
+    model: CleanedModel,
+    schema: ExtractionSchema,
+    *,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    max_chars: int = DEFAULT_MAX_CHARS,
+    keep_first_pages: int = DEFAULT_KEEP_FIRST_PAGES,
+) -> list[PageContent]:
+    """Select high-signal pages when a PDF exceeds ``max_pages`` or ``max_chars``.
+
+    Short datasheets within both limits are returned unchanged. Original 1-based page
+    numbers are always preserved.
+    """
+    if not pages:
+        return []
+    per_page_chars = [len(format_pages_for_prompt([p])) for p in pages]
+    if len(pages) <= max_pages and sum(per_page_chars) <= max_chars:
+        return list(pages)
+
+    keep_count = min(max(keep_first_pages, 0), max_pages, len(pages))
+    selected_indices: list[int] = list(range(keep_count))
+    used_chars = sum(per_page_chars[i] for i in selected_indices)
+
+    schema_keywords = _extract_schema_keywords(schema)
+    candidates: list[tuple[float, int]] = []
+    for idx in range(keep_count, len(pages)):
+        candidates.append((score_page(pages[idx], model, schema_keywords), idx))
+    # Highest score first; tie-break by earlier page index.
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+
+    for _score, idx in candidates:
+        if len(selected_indices) >= max_pages:
+            break
+        cost = per_page_chars[idx]
+        if used_chars + cost > max_chars and selected_indices:
+            continue
+        selected_indices.append(idx)
+        used_chars += cost
+
+    selected_indices.sort()
+    return [pages[i] for i in selected_indices]
+
+
 # ----------------------------------------------------------------------- agent
 
 _logger = logging.getLogger(__name__)
@@ -496,6 +671,9 @@ class ExtractionAgent:
         *,
         ocr: OCRProvider | None = None,
         ocr_languages: tuple[str, ...] = ("eng",),
+        max_pages: int = DEFAULT_MAX_PAGES,
+        max_chars: int = DEFAULT_MAX_CHARS,
+        keep_first_pages: int = DEFAULT_KEEP_FIRST_PAGES,
         max_retries: int = 2,
         temperature: float = 0.0,
     ) -> None:
@@ -504,9 +682,15 @@ class ExtractionAgent:
         self.schema = schema
         self.ocr = ocr
         self.ocr_languages = ocr_languages
+        self.max_pages = max_pages
+        self.max_chars = max_chars
+        self.keep_first_pages = keep_first_pages
         self.max_retries = max_retries
         self.temperature = temperature
         self.last_ocr_warnings: list[str] = []
+        self.last_total_pages: int = 0
+        self.last_selected_pages: list[int] = []
+        self.last_page_selection_note: str | None = None
 
     def build_prompt(self, model: CleanedModel, pages: list[PageContent]) -> str:
         schema_lines = []
@@ -608,7 +792,26 @@ class ExtractionAgent:
         source_file = str(pdf_path)
         page_by_num = {p.page: p for p in pages}
 
-        prompt = self.build_prompt(model, pages)
+        selected_pages = select_pages(
+            pages,
+            model,
+            self.schema,
+            max_pages=self.max_pages,
+            max_chars=self.max_chars,
+            keep_first_pages=self.keep_first_pages,
+        )
+        self.last_total_pages = len(pages)
+        self.last_selected_pages = [p.page for p in selected_pages]
+        if len(selected_pages) < len(pages):
+            sent_str = ", ".join(str(p) for p in self.last_selected_pages)
+            self.last_page_selection_note = (
+                f"sent pages [{sent_str}] ({len(selected_pages)}/{len(pages)}); "
+                "NA values may be due to skipped pages"
+            )
+        else:
+            self.last_page_selection_note = None
+
+        prompt = self.build_prompt(model, selected_pages)
         json_schema = _LLMExtractionResponse.model_json_schema()
 
         tokens_in = 0

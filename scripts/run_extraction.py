@@ -21,7 +21,7 @@ from adapters.pdf_reader import PDFReadError, PyMuPDFReader
 from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, load_profile
 from adapters.schema_loader import SchemaError
 from adapters.validation_rules_loader import ValidationRulesError
-from agents.extraction import ExtractionAgent
+from agents.extraction import DEFAULT_MAX_CHARS, DEFAULT_MAX_PAGES, ExtractionAgent
 from agents.validation import ValidationAgent
 from config.settings import Settings
 from domain.models import CleanedModel, Severity, ValidationIssue
@@ -42,6 +42,14 @@ def main(
         str,
         typer.Option("--ocr-lang", help="Tesseract OCR language(s), e.g. 'eng' or 'eng+deu'."),
     ] = "eng",
+    max_pages: Annotated[
+        int,
+        typer.Option("--max-pages", min=1, help="Max pages sent to LLM for long datasheets."),
+    ] = DEFAULT_MAX_PAGES,
+    max_chars: Annotated[
+        int,
+        typer.Option("--max-chars", min=1000, help="Max prompt chars sent to LLM for long PDFs."),
+    ] = DEFAULT_MAX_CHARS,
     verbose: Annotated[
         bool, typer.Option("--verbose", "-v", help="Show why each value was rejected.")
     ] = False,
@@ -74,7 +82,15 @@ def main(
             ac_power_w=power_w,
             source_row=1,
         )
-        extractor = ExtractionAgent(reader, llm, schema, ocr=ocr, ocr_languages=ocr_langs)
+        extractor = ExtractionAgent(
+            reader,
+            llm,
+            schema,
+            ocr=ocr,
+            ocr_languages=ocr_langs,
+            max_pages=max_pages,
+            max_chars=max_chars,
+        )
         pages = extractor.prepare_pages(pdf_path)
         extraction = extractor.run(cleaned, pdf_path, pages=pages)
         validation = ValidationAgent(schema, rules).run(extraction, cleaned, pages)
@@ -91,10 +107,14 @@ def main(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from None
 
+    pages_info = (
+        f"Pages sent: {', '.join(str(p) for p in extractor.last_selected_pages)} "
+        f"({len(extractor.last_selected_pages)}/{extractor.last_total_pages})"
+    )
     power_info = f" | CSV power: {power_w:g} W" if power_w is not None else ""
     typer.echo(
         f"Model: {mfr} {mdl} ({extraction.model_id}){power_info}\n"
-        f"PDF: {extraction.source_file}\n"
+        f"PDF: {extraction.source_file} | {pages_info}\n"
         f"LLM: {extraction.llm_model} | Tokens: in={extraction.tokens_in}, "
         f"out={extraction.tokens_out} | Latency: {extraction.latency_s:.2f}s\n"
     )
@@ -104,7 +124,9 @@ def main(
         typer.echo(f"  [{issue.severity.value}] (document): {issue.reason}")
     for ocr_warn in extractor.last_ocr_warnings:
         typer.echo(f"  [WARNING] (ocr): {ocr_warn}")
-    if doc_issues or extractor.last_ocr_warnings:
+    if extractor.last_page_selection_note:
+        typer.echo(f"  [WARNING] (pages): {extractor.last_page_selection_note}")
+    if doc_issues or extractor.last_ocr_warnings or extractor.last_page_selection_note:
         typer.echo("")
 
     by_field: dict[str, list[ValidationIssue]] = defaultdict(list)
