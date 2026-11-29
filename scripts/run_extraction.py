@@ -2,10 +2,12 @@
 
 Usage:
     python scripts/run_extraction.py data/pdfs/test.pdf "Fronius" "Primo GEN24 5.0" --power-w 5000
+    python scripts/run_extraction.py data/pdfs/test.pdf "Fronius" "Primo GEN24 5.0" --verbose
 """
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated
@@ -35,8 +37,14 @@ def main(
     profile: Annotated[
         str, typer.Option("--profile", help="Product profile under config/profiles/.")
     ] = DEFAULT_PROFILE,
+    verbose: Annotated[
+        bool, typer.Option("--verbose", "-v", help="Show why each value was rejected.")
+    ] = False,
 ) -> None:
     """Extract and validate schema fields for one model from a datasheet PDF."""
+    if verbose:
+        # Show DEBUG logs from ExtractionAgent so rejection reasons are visible.
+        logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s: %(message)s")
     mfr = manufacturer.strip()
     mdl = model.strip()
     if not mfr or not mdl:

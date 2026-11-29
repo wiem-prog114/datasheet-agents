@@ -402,3 +402,187 @@ def test_sublabel_table_with_wildcard_header_and_inverter_generated_tables():
     rendered_inv = format_pages_for_prompt([inv_page])
     assert "Table 1 (model headers: 3.0 | 3.6 | 4.0):" in rendered_inv
     assert "Table 2 (inherited model headers: 3.0 | 3.6 | 4.0):" in rendered_inv
+
+
+# ---------------------------------------------------------------------------
+# Bug 2 regression — Fronius all-NA: LLM quotes formatted table text (| and ←)
+# ---------------------------------------------------------------------------
+
+
+def _fronius_page() -> PageContent:
+    """Return a PageContent whose table has None cells (truly merged cells).
+
+    This reproduces what pdfplumber returns for a real Fronius family datasheet:
+    None appears wherever a cell spans the full column group (shared value).
+    The formatted output for this page will contain:
+      - ``|`` separators between columns
+      - ``←`` where a cell is None (inherited/merged)
+      - ``[shared across columns: ...]`` for single-value rows
+    """
+    return PageContent(
+        page=1,
+        text="Fronius Primo GEN24 - Technical Data",
+        tables=[
+            [
+                # Row 0: model header
+                ["Model", None, "Primo4.6", "Primo5.0", "Primo6.0"],
+                # Row 1: AC rated power — three distinct values, no None in value cols
+                ["AC rated power (Pac,r)", "W", "4,600", None, "5,000"],
+                # Row 2: Grid connection — shared value, only col 2 filled, rest None
+                ["Grid connection (Uac,r)", "V", "1~ NPE 220/230 (+20%/-30%)", None, None],
+                # Row 3: IP rating — single shared value
+                ["Protection class", None, "IP 66", None, None],
+            ]
+        ],
+    )
+
+
+def test_snippet_on_page_accepts_pipe_formatted_snippet():
+    """LLM snippets that use | and ← (from formatted table output) must pass _snippet_on_page.
+
+    Before the fix, _snippet_on_page only searched raw text and space-joined cell blobs.
+    Snippets quoted from the formatted representation (which uses | and ←) were always
+    rejected → all values became NA (the Fronius all-NA regression).
+    """
+    from agents.extraction import _format_page_tables_text, _snippet_on_page
+
+    page = _fronius_page()
+
+    # First, discover what the formatter actually produces for this page — this is what
+    # the LLM receives and quotes from.
+    formatted = _format_page_tables_text(page)
+
+    # Extract individual data-row lines from the formatted output (skip the header lines).
+    data_lines = [
+        line for line in formatted.splitlines() if "|" in line and "model headers" not in line
+    ]
+    assert data_lines, f"No data lines found in formatted output:\n{formatted}"
+
+    # Every data line must be accepted by _snippet_on_page — these are the snippets the
+    # LLM will quote.
+    for line in data_lines:
+        assert _snippet_on_page(line, page), (
+            f"Formatted data line not found by _snippet_on_page:\n  {line!r}\n"
+            f"Formatted output was:\n{formatted}"
+        )
+
+    # Also test the [shared across columns: ...] form specifically.
+    shared_lines = [line for line in data_lines if "[shared across columns:" in line]
+    assert shared_lines, f"No [shared across columns: ...] lines in formatted output:\n{formatted}"
+    for line in shared_lines:
+        assert _snippet_on_page(line, page), (
+            f"[shared across columns: ...] line not accepted:\n  {line!r}"
+        )
+
+    # Sanity: a snippet not on this page must still return False.
+    assert not _snippet_on_page("completely unrelated text XYZ123", page)
+
+    # Sanity: the old space-joined format still works too.
+    assert _snippet_on_page("AC rated power (Pac,r) W 4,600 5,000", page)
+
+
+def test_extraction_agent_does_not_reject_pipe_formatted_snippets(tmp_path: Path):
+    """Full ExtractionAgent round-trip: pipe/← snippets must not be downgraded to NA.
+
+    Before the fix, all Fronius fields came back NA even though the LLM answered
+    correctly, because _snippet_on_page rejected every pipe-formatted snippet.
+
+    We use the PageContent directly (no PDF file needed) and discover the exact
+    snippet text from the formatter, so this test is deterministic regardless of
+    how pdfplumber extracts the synthetic PDF.
+    """
+    from agents.extraction import ExtractionAgent, _format_page_tables_text
+
+    class _FakePDFReader:
+        """Returns a fixed single page instead of opening a file."""
+
+        def read_pages(self, path):
+            return [_fronius_page()]
+
+    schema = load_schema()
+
+    page = _fronius_page()
+    formatted = _format_page_tables_text(page)
+
+    # Find the actual formatted lines to use as snippets.
+    data_lines = {
+        line.split("|")[0].strip(): line.strip()
+        for line in formatted.splitlines()
+        if "|" in line and "model headers" not in line and "Parameter" not in line
+    }
+    # 'AC rated power (Pac,r)' → 'AC rated power (Pac,r) | W | 4,600 | ← | 5,000'
+    power_snippet = data_lines.get("AC rated power (Pac,r)", "")
+    voltage_snippet = data_lines.get("Grid connection (Uac,r)", "")
+    ip_snippet = data_lines.get("Protection class", "")
+
+    assert power_snippet, f"Power row not found in formatted output:\n{formatted}"
+    assert voltage_snippet, f"Voltage row not found in formatted output:\n{formatted}"
+    assert ip_snippet, f"IP rating row not found in formatted output:\n{formatted}"
+
+    # Build the LLM reply using the real formatted snippets.
+    all_fields = {f.name for f in schema.fields}
+    answered = {"rated_ac_power", "nominal_ac_voltage", "ip_rating"}
+    full_reply = json.dumps(
+        {
+            "values": [
+                {
+                    "field": "rated_ac_power",
+                    "value": 5000,
+                    "unit": "W",
+                    "page": 1,
+                    "snippet": power_snippet,
+                    "confidence": 1.0,
+                },
+                {
+                    "field": "nominal_ac_voltage",
+                    "value": 230,
+                    "unit": "V",
+                    "page": 1,
+                    "snippet": voltage_snippet,
+                    "confidence": 0.9,
+                },
+                {
+                    "field": "ip_rating",
+                    "value": "IP 66",
+                    "unit": None,
+                    "page": 1,
+                    "snippet": ip_snippet,
+                    "confidence": 1.0,
+                },
+                *[
+                    {
+                        "field": f,
+                        "value": "NA",
+                        "unit": None,
+                        "page": None,
+                        "snippet": None,
+                        "confidence": 0.0,
+                    }
+                    for f in all_fields - answered
+                ],
+            ]
+        }
+    )
+
+    llm = FakeLLM([full_reply])
+    agent = ExtractionAgent(_FakePDFReader(), llm, schema)
+    model = CleanedModel(
+        model_id="fronius__primo_gen24_50",
+        manufacturer="Fronius",
+        model="Primo5.0",
+        source_row=1,
+    )
+
+    result = agent.run(model, tmp_path / "dummy.pdf")
+
+    assert result.values["rated_ac_power"].value == 5000, (
+        f"rated_ac_power was rejected. Snippet used: {power_snippet!r}\n"
+        f"Formatted output:\n{formatted}"
+    )
+    assert result.values["nominal_ac_voltage"].value == 230, (
+        f"nominal_ac_voltage was rejected. Snippet used: {voltage_snippet!r}\n"
+        f"Formatted output:\n{formatted}"
+    )
+    assert result.values["ip_rating"].value == "IP 66", (
+        f"ip_rating was rejected. Snippet used: {ip_snippet!r}\nFormatted output:\n{formatted}"
+    )

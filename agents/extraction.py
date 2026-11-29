@@ -10,6 +10,7 @@ page that actually supports that value.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from datetime import date
@@ -275,36 +276,48 @@ def _format_table(
     return "\n".join(lines)
 
 
+def _format_page_tables_text(page: PageContent) -> str:
+    """Return the formatted table text for one page (the same text sent in the LLM prompt).
+
+    Used both by :func:`format_pages_for_prompt` and by :func:`_snippet_on_page` so that
+    snippets quoted from the formatted representation (with ``|`` and ``←`` markers) can be
+    verified in code — without calling the LLM again.
+    """
+    parts: list[str] = []
+    active_models: list[str] = []
+    table_num = 0
+    for raw_table in page.tables:
+        rows = _clean_table(raw_table)
+        if not rows:
+            continue
+        table_num += 1
+        val_start = _guess_value_start(rows)
+        detected = _detect_model_header(rows, val_start)
+        if detected is not None:
+            header_row_idx, active_models, expanded = detected
+            parts.append(
+                _format_table(table_num, rows, val_start, expanded, "model headers", header_row_idx)
+            )
+        else:
+            inherited = _can_inherit_headers(rows, val_start, active_models)
+            parts.append(
+                _format_table(
+                    table_num, rows, val_start, inherited, "inherited model headers", None
+                )
+            )
+    return "\n".join(parts)
+
+
 def format_pages_for_prompt(pages: list[PageContent]) -> str:
     """Format all pages (unambiguous table headers + raw page text) for the LLM prompt."""
     sections: list[str] = []
     for page in pages:
-        parts = [f"=== PAGE {page.page} ==="]
-        active_models: list[str] = []
-        table_num = 0
-        for raw_table in page.tables:
-            rows = _clean_table(raw_table)
-            if not rows:
-                continue
-            table_num += 1
-            val_start = _guess_value_start(rows)
-            detected = _detect_model_header(rows, val_start)
-            if detected is not None:
-                header_row_idx, active_models, expanded = detected
-                parts.append(
-                    _format_table(
-                        table_num, rows, val_start, expanded, "model headers", header_row_idx
-                    )
-                )
-            else:
-                inherited = _can_inherit_headers(rows, val_start, active_models)
-                parts.append(
-                    _format_table(
-                        table_num, rows, val_start, inherited, "inherited model headers", None
-                    )
-                )
-        parts.append("RAW PAGE TEXT:")
-        parts.append(page.text if page.text else "(empty text layer)")
+        parts = [
+            f"=== PAGE {page.page} ===",
+            _format_page_tables_text(page),
+            "RAW PAGE TEXT:",
+            page.text if page.text else "(empty text layer)",
+        ]
         sections.append("\n".join(parts))
     return "\n\n".join(sections)
 
@@ -312,8 +325,13 @@ def format_pages_for_prompt(pages: list[PageContent]) -> str:
 # ----------------------------------------------------------- value verification
 
 
-def _page_searchable_blobs(page: PageContent) -> tuple[str, str]:
-    """Return normalized (page_text, table_text) blobs for snippet matching."""
+def _page_searchable_blobs(page: PageContent) -> tuple[str, str, str]:
+    """Return (page_text, raw_table_blob, formatted_table_blob) for snippet matching.
+
+    Three blobs are searched so that snippets quoted from either the raw page text,
+    the space-joined cell representation, or the formatted ``|``/``←`` representation
+    that the LLM receives in the prompt are all accepted.
+    """
     text_blob = _norm_ws(page.text)
     row_strings: list[str] = []
     for table in page.tables:
@@ -321,16 +339,20 @@ def _page_searchable_blobs(page: PageContent) -> tuple[str, str]:
             cells = [_norm_ws(c) for c in row if c is not None and _norm_ws(c)]
             if cells:
                 row_strings.append(" ".join(cells))
-    table_blob = _norm_ws(" ".join(row_strings))
-    return text_blob, table_blob
+    raw_table_blob = _norm_ws(" ".join(row_strings))
+    # Formatted blob: same representation we send to the LLM (includes | and ← markers,
+    # and [shared across columns: ...] annotations).  Calling _format_page_tables_text
+    # here is correct because the function is deterministic and cheap for a single page.
+    formatted_table_blob = _norm_ws(_format_page_tables_text(page))
+    return text_blob, raw_table_blob, formatted_table_blob
 
 
 def _snippet_on_page(snippet: str, page: PageContent) -> bool:
     norm = _norm_ws(snippet)
     if not norm or not re.search(r"[A-Za-z0-9]", norm):
         return False
-    text_blob, table_blob = _page_searchable_blobs(page)
-    return norm in text_blob or norm in table_blob
+    text_blob, raw_table_blob, formatted_table_blob = _page_searchable_blobs(page)
+    return norm in text_blob or norm in raw_table_blob or norm in formatted_table_blob
 
 
 def _parse_number_token(token: str) -> float | None:
@@ -456,6 +478,8 @@ def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
 
 
 # ----------------------------------------------------------------------- agent
+
+_logger = logging.getLogger(__name__)
 
 
 class ExtractionAgent:
@@ -595,17 +619,27 @@ class ExtractionAgent:
         page_by_num: dict[int, PageContent],
         source_file: str,
     ) -> ExtractedValue:
+        def _reject(reason: str) -> ExtractedValue:
+            _logger.debug(
+                "REJECT %s=%r  reason=%s  snippet=%r",
+                spec.name,
+                value,
+                reason,
+                (entry.snippet or "")[:120],
+            )
+            return ExtractedValue.na(spec.name, source_file=source_file)
+
         if value == NA:
             return ExtractedValue.na(spec.name, source_file=source_file)
         if entry.page is None or entry.page not in page_by_num:
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"page {entry.page!r} not in PDF")
         if not entry.snippet or not entry.snippet.strip():
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject("empty snippet")
         page = page_by_num[entry.page]
         if not _snippet_on_page(entry.snippet, page):
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"snippet not found on page {entry.page}")
         if not _snippet_supports_value(value, spec, entry.snippet):
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"snippet does not support value {value!r} (type={spec.type.value})")
         return ExtractedValue(
             field=spec.name,
             value=value,

@@ -9,3 +9,13 @@ Fronius;Primo GEN24 5.0;euro_efficiency;97.2;%;test.pdf;7
 Fronius;Primo GEN24 5.0;phases;1;;test.pdf;6
 Fronius;Primo GEN24 5.0;ip_rating;IP66;;test.pdf;7
 Fronius;Primo GEN24 5.0;weight;15.4;kg;test.pdf;7
+Sungrow;SG5.0RS;rated_ac_power;5000;W;test2.pdf;2
+Sungrow;SG5.0RS;max_ac_apparent_power;5000;VA;test2.pdf;2
+Sungrow;SG5.0RS;nominal_ac_voltage;220/230/240;V;test2.pdf;2
+Sungrow;SG5.0RS;max_dc_voltage;600;V;test2.pdf;2
+Sungrow;SG5.0RS;mppt_count;2;;test2.pdf;2
+Sungrow;SG5.0RS;max_efficiency;97.9;%;test2.pdf;2
+Sungrow;SG5.0RS;euro_efficiency;97.3;%;test2.pdf;2
+Sungrow;SG5.0RS;phases;1;;test2.pdf;2
+Sungrow;SG5.0RS;ip_rating;IP65;;test2.pdf;2
+Sungrow;SG5.0RS;weight;10;kg;test2.pdf;2
