@@ -1,0 +1,115 @@
+"""Run ExtractionAgent + ValidationAgent on a single PDF from the command line.
+
+Usage:
+    python scripts/run_extraction.py data/pdfs/test.pdf "Fronius" "Primo GEN24 5.0" --power-w 5000
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from dotenv import load_dotenv
+
+from adapters.gemini_llm import GeminiLLMProvider, LLMCallError, LLMConfigError
+from adapters.pdf_reader import PDFReadError, PyMuPDFReader
+from adapters.schema_loader import SchemaError, load_schema
+from adapters.validation_rules_loader import ValidationRulesError, load_validation_rules
+from agents.extraction import ExtractionAgent
+from agents.validation import ValidationAgent
+from config.settings import Settings
+from domain.models import CleanedModel, Severity, ValidationIssue
+from domain.naming import safe_token
+
+
+def main(
+    pdf_path: Annotated[Path, typer.Argument(help="Path to the datasheet PDF.")],
+    manufacturer: Annotated[str, typer.Argument(help="Manufacturer name.")],
+    model: Annotated[str, typer.Argument(help="Exact target model name.")],
+    power_w: Annotated[
+        float | None, typer.Option("--power-w", min=0, help="Simulated CSV AC power in W.")
+    ] = None,
+) -> None:
+    """Extract and validate schema fields for one model from a datasheet PDF."""
+    mfr = manufacturer.strip()
+    mdl = model.strip()
+    if not mfr or not mdl:
+        typer.echo("Error: manufacturer and model must be non-empty.", err=True)
+        raise typer.Exit(code=1)
+
+    load_dotenv(override=False)  # loads .env into process env without printing/reading it
+
+    try:
+        settings = Settings.from_env()
+        schema = load_schema()
+        rules = load_validation_rules()
+        llm = GeminiLLMProvider.from_settings(settings)
+        reader = PyMuPDFReader()
+
+        cleaned = CleanedModel(
+            model_id=f"{safe_token(mfr).lower()}__{safe_token(mdl).lower()}",
+            manufacturer=mfr,
+            model=mdl,
+            ac_power_w=power_w,
+            source_row=1,
+        )
+        extraction = ExtractionAgent(reader, llm, schema).run(cleaned, pdf_path)
+        pages = reader.read_pages(pdf_path)
+        validation = ValidationAgent(schema, rules).run(extraction, cleaned, pages)
+    except (
+        FileNotFoundError,
+        PDFReadError,
+        SchemaError,
+        ValidationRulesError,
+        LLMConfigError,
+        LLMCallError,
+        ValueError,
+    ) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    power_info = f" | CSV power: {power_w:g} W" if power_w is not None else ""
+    typer.echo(
+        f"Model: {mfr} {mdl} ({extraction.model_id}){power_info}\n"
+        f"PDF: {extraction.source_file}\n"
+        f"LLM: {extraction.llm_model} | Tokens: in={extraction.tokens_in}, "
+        f"out={extraction.tokens_out} | Latency: {extraction.latency_s:.2f}s\n"
+    )
+
+    doc_issues = [i for i in validation.issues if i.field is None]
+    for issue in doc_issues:
+        typer.echo(f"  [{issue.severity.value}] (document): {issue.reason}")
+    if doc_issues:
+        typer.echo("")
+
+    by_field: dict[str, list[ValidationIssue]] = defaultdict(list)
+    for issue in validation.issues:
+        if issue.field is not None:
+            by_field[issue.field].append(issue)
+
+    for field_name in schema.field_names:
+        ev = validation.result.values[field_name]
+        field_issues = by_field.get(field_name, [])
+        if any(i.severity is Severity.ERROR for i in field_issues):
+            status = Severity.ERROR.value
+        elif field_issues:
+            status = Severity.WARNING.value
+        else:
+            status = "OK"
+
+        if ev.is_na:
+            value_part = "NA"
+        else:
+            unit_part = f" {ev.unit}" if ev.unit else ""
+            value_part = f'{ev.value}{unit_part} [page {ev.page}] "{ev.snippet}"'
+
+        reason_part = (
+            f" | reason: {'; '.join(i.reason for i in field_issues)}" if field_issues else ""
+        )
+        typer.echo(f"  [{status:<7}] {field_name}: {value_part}{reason_part}")
+
+
+if __name__ == "__main__":
+    typer.run(main)
