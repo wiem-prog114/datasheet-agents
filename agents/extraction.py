@@ -357,6 +357,16 @@ def _snippet_supports_value(value: Scalar, spec: FieldSpec, snippet: str) -> boo
     return False
 
 
+# Public aliases reused by ValidationAgent (no behavioral change).
+UNIT_MULTIPLIERS = _UNIT_MULTIPLIERS
+norm_ws = _norm_ws
+clean_table = _clean_table
+guess_value_start = _guess_value_start
+snippet_on_page = _snippet_on_page
+parse_number_token = _parse_number_token
+snippet_supports_value = _snippet_supports_value
+
+
 def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
     if raw is None or raw == NA:
         return NA
