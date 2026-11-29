@@ -331,6 +331,7 @@ def run_evaluation(
     out_dir = Path(out_dir)
 
     tracker = _CacheTrackingLLM(llm)
+    multi_value_fields = {name for name, r in rules.ranges.items() if r.allow_slash_values}
     extractor = ExtractionAgent(
         pdf_reader,
         tracker,
@@ -339,6 +340,7 @@ def run_evaluation(
         ocr_languages=ocr_languages,
         max_pages=max_pages,
         max_chars=max_chars,
+        multi_value_fields=multi_value_fields,
     )
     validator = ValidationAgent(schema, rules)
 

@@ -21,6 +21,7 @@ ranges:
     unit: V
     min: 50
     max: 1500
+    allow_slash_values: true
     flag_slash_values: true
   max_dc_voltage:
     unit: V

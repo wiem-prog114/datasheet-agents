@@ -82,6 +82,7 @@ def main(
             ac_power_w=power_w,
             source_row=1,
         )
+        multi_value_fields = {name for name, r in rules.ranges.items() if r.allow_slash_values}
         extractor = ExtractionAgent(
             reader,
             llm,
@@ -90,6 +91,7 @@ def main(
             ocr_languages=ocr_langs,
             max_pages=max_pages,
             max_chars=max_chars,
+            multi_value_fields=multi_value_fields,
         )
         pages = extractor.prepare_pages(pdf_path)
         extraction = extractor.run(cleaned, pdf_path, pages=pages)

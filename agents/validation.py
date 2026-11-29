@@ -40,6 +40,7 @@ class RangeRule(_Frozen):
     unit: str | None = None
     min: float | None = None
     max: float | None = None
+    allow_slash_values: bool = False
     flag_slash_values: bool = False
     allow_tilde_token: bool = False
 
@@ -363,30 +364,33 @@ class ValidationAgent:
                     )
                 )
 
-            if (
-                rule is not None
-                and not isinstance(ev.value, bool)
-                and isinstance(ev.value, (int, float))
-            ):
-                scaled = _convert_unit(
-                    float(ev.value), ev.unit or spec.unit, rule.unit or spec.unit
-                )
-                if scaled is not None and (
-                    (rule.min is not None and scaled < rule.min)
-                    or (rule.max is not None and scaled > rule.max)
-                ):
-                    issues.append(
-                        ValidationIssue(
-                            model_id=result.model_id,
-                            field=field_name,
-                            severity=Severity.WARNING,
-                            reason=(
-                                f"value {scaled:g} {rule.unit or ''} is outside plausible range "
-                                f"[{rule.min}, {rule.max}]"
-                            ).strip(),
-                            value=ev.value,
+            if rule is not None and not isinstance(ev.value, bool):
+                numeric_candidates: list[float] = []
+                if isinstance(ev.value, (int, float)):
+                    numeric_candidates = [float(ev.value)]
+                elif rule.allow_slash_values and isinstance(ev.value, str) and "/" in ev.value:
+                    parsed = [parse_number_token(part.strip()) for part in ev.value.split("/")]
+                    if all(p is not None for p in parsed):
+                        numeric_candidates = [float(p) for p in parsed if p is not None]
+
+                for raw_num in numeric_candidates:
+                    scaled = _convert_unit(raw_num, ev.unit or spec.unit, rule.unit or spec.unit)
+                    if scaled is not None and (
+                        (rule.min is not None and scaled < rule.min)
+                        or (rule.max is not None and scaled > rule.max)
+                    ):
+                        issues.append(
+                            ValidationIssue(
+                                model_id=result.model_id,
+                                field=field_name,
+                                severity=Severity.WARNING,
+                                reason=(
+                                    f"value {scaled:g} {rule.unit or ''} is outside "
+                                    f"plausible range [{rule.min}, {rule.max}]"
+                                ).strip(),
+                                value=ev.value,
+                            )
                         )
-                    )
 
             allow_tilde = rule.allow_tilde_token if rule is not None else False
             if (

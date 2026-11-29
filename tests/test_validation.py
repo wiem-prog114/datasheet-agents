@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from adapters.profile_loader import load_profile
 from adapters.schema_loader import load_schema
 from adapters.validation_rules_loader import ValidationRulesError, load_validation_rules
 from agents.validation import CSVCrosscheckRule, ValidationAgent, ValidationRules
@@ -414,3 +415,34 @@ def test_wildcard_subcolumns_with_two_values_emit_warning():
     assert len(out.issues) == 1
     assert out.issues[0].severity is Severity.WARNING
     assert "different values across columns" in out.issues[0].reason
+
+
+def test_slash_multi_value_keeps_manual_review_warning_and_checks_range():
+    schema, rules = load_profile("pv_inverter")
+    assert rules.ranges["nominal_ac_voltage"].allow_slash_values is True
+    pages = [
+        PageContent(
+            page=1,
+            text="Inv-5000\nGrid connection: 1~ NPE 220/230/240 V",
+        )
+    ]
+    res = ExtractionResult(
+        model_id="test__model",
+        source_file="dummy.pdf",
+        values={
+            "nominal_ac_voltage": _ev(
+                "nominal_ac_voltage",
+                "220/230/240",
+                unit="V",
+                snippet="Grid connection: 1~ NPE 220/230/240 V",
+            )
+        },
+    )
+    out = ValidationAgent(schema, rules).run(res, _model(ac_power_w=None), pages)
+    assert out.result.values["nominal_ac_voltage"].value == "220/230/240"
+    assert any(
+        i.field == "nominal_ac_voltage"
+        and i.severity is Severity.WARNING
+        and "slash-separated" in i.reason
+        for i in out.issues
+    )

@@ -413,6 +413,14 @@ def _snippet_supports_number(target: float, spec: FieldSpec, snippet: str) -> bo
 
 def _snippet_supports_value(value: Scalar, spec: FieldSpec, snippet: str) -> bool:
     if spec.type in (FieldType.NUMBER, FieldType.INTEGER):
+        if isinstance(value, str) and "/" in value:
+            if "/" not in snippet:
+                return False
+            parts = [p.strip() for p in value.split("/")]
+            if len(parts) < 2 or any(not p for p in parts):
+                return False
+            nums = [_parse_number_token(p) for p in parts]
+            return all(n is not None and _snippet_supports_number(n, spec, snippet) for n in nums)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False
         return _snippet_supports_number(float(value), spec, snippet)
@@ -446,9 +454,31 @@ parse_number_token = _parse_number_token
 snippet_supports_value = _snippet_supports_value
 
 
-def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
+def _coerce_slash_numbers(raw: str, spec: FieldSpec) -> str | None:
+    """Normalize slash-separated numeric values (e.g. '220 / 230 / 240' -> '220/230/240')."""
+    if "/" not in raw:
+        return None
+    parts = [p.strip() for p in raw.split("/")]
+    if len(parts) < 2 or any(not p for p in parts):
+        return None
+    normalized: list[str] = []
+    for part in parts:
+        num = _parse_number_token(part)
+        if num is None:
+            return None
+        if spec.type is FieldType.INTEGER and not num.is_integer():
+            return None
+        normalized.append(str(int(num)) if num.is_integer() else part)
+    return "/".join(normalized)
+
+
+def _coerce_value(raw: Scalar | None, spec: FieldSpec, *, allow_slash: bool = False) -> Scalar:
     if raw is None or raw == NA:
         return NA
+    if allow_slash and spec.type in (FieldType.NUMBER, FieldType.INTEGER) and isinstance(raw, str):
+        multi = _coerce_slash_numbers(raw, spec)
+        if multi is not None:
+            return multi
     if spec.type is FieldType.INTEGER:
         if isinstance(raw, bool):
             raise ValueError(f"field '{spec.name}' expects integer, got bool")
@@ -674,6 +704,7 @@ class ExtractionAgent:
         max_pages: int = DEFAULT_MAX_PAGES,
         max_chars: int = DEFAULT_MAX_CHARS,
         keep_first_pages: int = DEFAULT_KEEP_FIRST_PAGES,
+        multi_value_fields: set[str] | frozenset[str] = frozenset(),
         max_retries: int = 2,
         temperature: float = 0.0,
     ) -> None:
@@ -685,6 +716,7 @@ class ExtractionAgent:
         self.max_pages = max_pages
         self.max_chars = max_chars
         self.keep_first_pages = keep_first_pages
+        self.multi_value_fields = frozenset(multi_value_fields)
         self.max_retries = max_retries
         self.temperature = temperature
         self.last_ocr_warnings: list[str] = []
@@ -698,9 +730,14 @@ class ExtractionAgent:
             unit = f.unit or "none"
             syns = ", ".join(f.synonyms) if f.synonyms else "none"
             req = "required" if f.required else "optional"
+            multi_hint = (
+                ' [if slash-separated values are listed, keep all joined with "/" e.g. "220/230"]'
+                if f.name in self.multi_value_fields
+                else ""
+            )
             schema_lines.append(
                 f"- {f.name} ({f.type.value}, unit={unit}, {req}): {f.description} "
-                f"[synonyms: {syns}]"
+                f"[synonyms: {syns}]{multi_hint}"
             )
         doc_text = format_pages_for_prompt(pages)
         return (
@@ -872,7 +909,11 @@ class ExtractionAgent:
                 raise ValueError(f"unknown schema field {entry.field!r}")
             if entry.field in out:
                 raise ValueError(f"duplicate schema field {entry.field!r}")
-            coerced = _coerce_value(entry.value, known[entry.field])
+            coerced = _coerce_value(
+                entry.value,
+                known[entry.field],
+                allow_slash=entry.field in self.multi_value_fields,
+            )
             out[entry.field] = (coerced, entry)
         return out
 

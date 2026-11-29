@@ -586,3 +586,112 @@ def test_extraction_agent_does_not_reject_pipe_formatted_snippets(tmp_path: Path
     assert result.values["ip_rating"].value == "IP 66", (
         f"ip_rating was rejected. Snippet used: {ip_snippet!r}\nFormatted output:\n{formatted}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Slash-separated multi-values (e.g. "220/230" or "220 / 230 / 240")
+# ---------------------------------------------------------------------------
+
+
+def test_multi_value_fields_keep_all_slash_voltages_and_verify_quote(tmp_path: Path):
+    """Fields with allow_slash_values keep '220/230' or '220/230/240' instead of picking one."""
+
+    class _StaticReader:
+        def __init__(self, page: PageContent) -> None:
+            self._page = page
+
+        def read_pages(self, path):
+            return [self._page]
+
+    schema = load_schema()
+    page = PageContent(
+        page=1,
+        text="Fronius Primo\nGrid connection: 1~ NPE 220 / 230 / 240 V",
+        tables=[],
+    )
+    all_fields = {f.name for f in schema.fields}
+    reply = json.dumps(
+        {
+            "values": [
+                {
+                    "field": "nominal_ac_voltage",
+                    "value": "220 / 230 / 240",
+                    "unit": "V",
+                    "page": 1,
+                    "snippet": "Grid connection: 1~ NPE 220 / 230 / 240 V",
+                    "confidence": 0.95,
+                },
+                *[
+                    {
+                        "field": f,
+                        "value": NA,
+                        "unit": None,
+                        "page": None,
+                        "snippet": None,
+                        "confidence": 0.0,
+                    }
+                    for f in sorted(all_fields - {"nominal_ac_voltage"})
+                ],
+            ]
+        }
+    )
+
+    llm = FakeLLM([reply])
+    agent = ExtractionAgent(
+        _StaticReader(page),
+        llm,
+        schema,
+        multi_value_fields={"nominal_ac_voltage"},
+    )
+    res = agent.run(_model("Fronius", "Primo"), tmp_path / "dummy.pdf")
+    assert res.values["nominal_ac_voltage"].value == "220/230/240"
+    assert 'keep all joined with "/"' in llm.prompts[0]
+
+
+def test_multi_value_quote_check_rejects_unbacked_slash_value(tmp_path: Path):
+    """'220/230' must be rejected if the snippet only shows '230 V'."""
+
+    class _StaticReader:
+        def __init__(self, page: PageContent) -> None:
+            self._page = page
+
+        def read_pages(self, path):
+            return [self._page]
+
+    schema = load_schema()
+    page = PageContent(page=1, text="Fronius Primo\nNominal AC voltage: 230 V", tables=[])
+    all_fields = {f.name for f in schema.fields}
+    reply = json.dumps(
+        {
+            "values": [
+                {
+                    "field": "nominal_ac_voltage",
+                    "value": "220/230",
+                    "unit": "V",
+                    "page": 1,
+                    "snippet": "Nominal AC voltage: 230 V",
+                    "confidence": 0.9,
+                },
+                *[
+                    {
+                        "field": f,
+                        "value": NA,
+                        "unit": None,
+                        "page": None,
+                        "snippet": None,
+                        "confidence": 0.0,
+                    }
+                    for f in sorted(all_fields - {"nominal_ac_voltage"})
+                ],
+            ]
+        }
+    )
+
+    agent = ExtractionAgent(
+        _StaticReader(page),
+        FakeLLM([reply]),
+        schema,
+        multi_value_fields={"nominal_ac_voltage"},
+    )
+    res = agent.run(_model("Fronius", "Primo"), tmp_path / "dummy.pdf")
+    assert res.values["nominal_ac_voltage"].is_na
