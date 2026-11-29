@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from adapters.csv_exporter import CsvExporter
 from adapters.gemini_llm import GeminiLLMProvider
+from adapters.ocr_tesseract import TesseractOCRProvider, parse_ocr_languages
 from adapters.pdf_reader import PyMuPDFReader
 from adapters.profile_loader import DEFAULT_PROFILE, load_profile
 from agents.extraction import ExtractionAgent, parse_number_token
@@ -32,6 +33,7 @@ from domain.models import NA, CleanedModel, ExtractedValue, LLMResponse, Severit
 from domain.naming import compact, safe_token
 from domain.schema import ExtractionSchema, FieldSpec, FieldType
 from ports.llm import LLMProvider
+from ports.ocr import OCRProvider
 from ports.pdf_reader import PDFReader
 
 DEFAULT_GROUND_TRUTH = Path("eval/ground_truth.csv")
@@ -87,6 +89,8 @@ class FieldMetrics(_Frozen):
     page_checked: int = 0
     page_matches: int = 0
     page_accuracy: float | None = None
+    ocr_warnings: int = 0
+    ocr_notes: str = ""
     warnings: int = 0
 
 
@@ -107,6 +111,8 @@ class ModelEvalResult(_Frozen):
     page_checked: int = 0
     page_matches: int = 0
     page_accuracy: float | None = None
+    ocr_warnings: int = 0
+    ocr_notes: str = ""
 
 
 class EvaluationReport(_Frozen):
@@ -298,6 +304,8 @@ def run_evaluation(
     out_dir: Path = DEFAULT_OUT_DIR,
     pdf_reader: PDFReader,
     llm: LLMProvider,
+    ocr: OCRProvider | None = None,
+    ocr_languages: tuple[str, ...] = ("eng",),
     profile: str = DEFAULT_PROFILE,
     schema: ExtractionSchema | None = None,
     rules: ValidationRules | None = None,
@@ -312,7 +320,7 @@ def run_evaluation(
     out_dir = Path(out_dir)
 
     tracker = _CacheTrackingLLM(llm)
-    extractor = ExtractionAgent(pdf_reader, tracker, schema)
+    extractor = ExtractionAgent(pdf_reader, tracker, schema, ocr=ocr, ocr_languages=ocr_languages)
     validator = ValidationAgent(schema, rules)
 
     field_counts: dict[str, _Counts] = defaultdict(_Counts)
@@ -330,8 +338,8 @@ def run_evaluation(
         )
         tracker.calls.clear()
         try:
-            extraction = extractor.run(cleaned, pdf_path)
-            pages = pdf_reader.read_pages(pdf_path)
+            pages = extractor.prepare_pages(pdf_path)
+            extraction = extractor.run(cleaned, pdf_path, pages=pages)
             validation = validator.run(extraction, cleaned, pages)
         except Exception as exc:  # noqa: BLE001 - isolate one model's failure
             model_results.append(
@@ -415,11 +423,13 @@ def run_evaluation(
                 real_tokens_in=real_tok_in,
                 real_tokens_out=real_tok_out,
                 real_latency_s=real_lat,
-                warnings=len(warning_issues),
+                warnings=len(warning_issues) + len(extractor.last_ocr_warnings),
                 wrong_values=model_wrong,
                 page_checked=model_page_checked,
                 page_matches=model_page_matches,
                 page_accuracy=_ratio(model_page_matches, model_page_checked),
+                ocr_warnings=len(extractor.last_ocr_warnings),
+                ocr_notes="; ".join(extractor.last_ocr_warnings),
             )
         )
 
@@ -570,6 +580,12 @@ def _render_markdown(report: EvaluationReport) -> str:
         for r in failed:
             lines.append(f"- **{r.model_id}** (`{r.pdf_file}`): {r.error}")
 
+    ocr_warned = [r for r in report.models if r.ocr_notes]
+    if ocr_warned:
+        lines.extend(["", "## OCR Warnings", ""])
+        for r in ocr_warned:
+            lines.append(f"- **{r.model_id}** (`{r.pdf_file}`): {r.ocr_notes}")
+
     return "\n".join(lines) + "\n"
 
 
@@ -580,23 +596,34 @@ def main(
     pdf_dir: Annotated[Path, typer.Option(help="Folder containing PDFs")] = DEFAULT_PDF_DIR,
     out_dir: Annotated[Path, typer.Option(help="Output folder for CSV/Markdown")] = DEFAULT_OUT_DIR,
     profile: Annotated[str, typer.Option(help="Product profile name")] = DEFAULT_PROFILE,
+    ocr_lang: Annotated[
+        str,
+        typer.Option("--ocr-lang", help="Tesseract OCR language(s), e.g. 'eng' or 'eng+deu'."),
+    ] = "eng",
 ) -> None:
     """Run offline-capable evaluation against ground_truth.csv."""
     load_dotenv(override=False)
     settings = Settings.from_env()
     llm = GeminiLLMProvider.from_settings(settings)
+    ocr_provider = TesseractOCRProvider()
+    ocr = ocr_provider if ocr_provider.is_available() else None
     report = run_evaluation(
         ground_truth_path=ground_truth,
         pdf_dir=pdf_dir,
         out_dir=out_dir,
         pdf_reader=PyMuPDFReader(),
         llm=llm,
+        ocr=ocr,
+        ocr_languages=parse_ocr_languages(ocr_lang),
         profile=profile,
     )
     typer.echo(
         f"Evaluated {report.total_models} models "
         f"({report.succeeded_models} OK, {report.failed_models} FAILED) -> {out_dir}"
     )
+    for r in report.models:
+        if r.ocr_notes:
+            typer.echo(f"  [WARNING] {r.model_id} (ocr): {r.ocr_notes}")
 
 
 if __name__ == "__main__":

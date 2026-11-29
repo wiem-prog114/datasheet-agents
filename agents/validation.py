@@ -352,6 +352,17 @@ class ValidationAgent:
             spec = self.schema.get(field_name)
             rule = self.rules.ranges.get(field_name)
 
+            if ev.page in page_by_num and page_by_num[ev.page].is_ocr:
+                issues.append(
+                    ValidationIssue(
+                        model_id=result.model_id,
+                        field=field_name,
+                        severity=Severity.WARNING,
+                        reason=f"extracted from OCR page {ev.page}; manual review needed",
+                        value=ev.value,
+                    )
+                )
+
             if (
                 rule is not None
                 and not isinstance(ev.value, bool)

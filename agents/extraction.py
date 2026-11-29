@@ -29,6 +29,7 @@ from domain.models import (
 from domain.naming import compact
 from domain.schema import ExtractionSchema, FieldSpec, FieldType
 from ports.llm import LLMProvider
+from ports.ocr import OCRProvider
 from ports.pdf_reader import PDFReader
 
 _MODEL_HEADER_PREFIX_WORDS = frozenset(
@@ -493,14 +494,19 @@ class ExtractionAgent:
         llm: LLMProvider,
         schema: ExtractionSchema,
         *,
+        ocr: OCRProvider | None = None,
+        ocr_languages: tuple[str, ...] = ("eng",),
         max_retries: int = 2,
         temperature: float = 0.0,
     ) -> None:
         self.pdf_reader = pdf_reader
         self.llm = llm
         self.schema = schema
+        self.ocr = ocr
+        self.ocr_languages = ocr_languages
         self.max_retries = max_retries
         self.temperature = temperature
+        self.last_ocr_warnings: list[str] = []
 
     def build_prompt(self, model: CleanedModel, pages: list[PageContent]) -> str:
         schema_lines = []
@@ -539,10 +545,66 @@ class ExtractionAgent:
             f"Datasheet content:\n{doc_text}"
         )
 
-    def run(self, model: CleanedModel, pdf_path: Path) -> ExtractionResult:
+    def prepare_pages(self, pdf_path: Path) -> list[PageContent]:
+        """Read PDF pages and run OCR fallback on pages with no text layer."""
+        pdf_path = Path(pdf_path)
+        raw_pages = self.pdf_reader.read_pages(pdf_path)
+        self.last_ocr_warnings = []
+        prepared: list[PageContent] = []
+        for page in raw_pages:
+            if page.text.strip():
+                prepared.append(page)
+                continue
+            if self.ocr is None:
+                msg = (
+                    f"page {page.page} has no text layer and OCR is unavailable; "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+                continue
+            try:
+                ocr_text = self.ocr.ocr_page(pdf_path, page.page, languages=self.ocr_languages)
+            except Exception as exc:
+                msg = (
+                    f"page {page.page} has no text layer and OCR failed ({exc}); "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+                continue
+            if ocr_text and ocr_text.strip():
+                prepared.append(
+                    PageContent(
+                        page=page.page,
+                        text=ocr_text,
+                        tables=page.tables,
+                        is_ocr=True,
+                    )
+                )
+            else:
+                msg = (
+                    f"page {page.page} has no text layer and OCR returned no text; "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+        return prepared
+
+    def run(
+        self,
+        model: CleanedModel,
+        pdf_path: Path,
+        *,
+        pages: list[PageContent] | None = None,
+    ) -> ExtractionResult:
         start = time.perf_counter()
         pdf_path = Path(pdf_path)
-        pages = self.pdf_reader.read_pages(pdf_path)
+        if pages is None:
+            pages = self.prepare_pages(pdf_path)
         source_file = str(pdf_path)
         page_by_num = {p.page: p for p in pages}
 

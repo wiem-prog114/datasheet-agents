@@ -16,6 +16,7 @@ import typer
 from dotenv import load_dotenv
 
 from adapters.gemini_llm import GeminiLLMProvider, LLMCallError, LLMConfigError
+from adapters.ocr_tesseract import TesseractOCRProvider, parse_ocr_languages
 from adapters.pdf_reader import PDFReadError, PyMuPDFReader
 from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, load_profile
 from adapters.schema_loader import SchemaError
@@ -37,6 +38,10 @@ def main(
     profile: Annotated[
         str, typer.Option("--profile", help="Product profile under config/profiles/.")
     ] = DEFAULT_PROFILE,
+    ocr_lang: Annotated[
+        str,
+        typer.Option("--ocr-lang", help="Tesseract OCR language(s), e.g. 'eng' or 'eng+deu'."),
+    ] = "eng",
     verbose: Annotated[
         bool, typer.Option("--verbose", "-v", help="Show why each value was rejected.")
     ] = False,
@@ -58,6 +63,9 @@ def main(
         schema, rules = load_profile(profile)
         llm = GeminiLLMProvider.from_settings(settings)
         reader = PyMuPDFReader()
+        ocr_provider = TesseractOCRProvider()
+        ocr = ocr_provider if ocr_provider.is_available() else None
+        ocr_langs = parse_ocr_languages(ocr_lang)
 
         cleaned = CleanedModel(
             model_id=f"{safe_token(mfr).lower()}__{safe_token(mdl).lower()}",
@@ -66,8 +74,9 @@ def main(
             ac_power_w=power_w,
             source_row=1,
         )
-        extraction = ExtractionAgent(reader, llm, schema).run(cleaned, pdf_path)
-        pages = reader.read_pages(pdf_path)
+        extractor = ExtractionAgent(reader, llm, schema, ocr=ocr, ocr_languages=ocr_langs)
+        pages = extractor.prepare_pages(pdf_path)
+        extraction = extractor.run(cleaned, pdf_path, pages=pages)
         validation = ValidationAgent(schema, rules).run(extraction, cleaned, pages)
     except (
         FileNotFoundError,
@@ -93,7 +102,9 @@ def main(
     doc_issues = [i for i in validation.issues if i.field is None]
     for issue in doc_issues:
         typer.echo(f"  [{issue.severity.value}] (document): {issue.reason}")
-    if doc_issues:
+    for ocr_warn in extractor.last_ocr_warnings:
+        typer.echo(f"  [WARNING] (ocr): {ocr_warn}")
+    if doc_issues or extractor.last_ocr_warnings:
         typer.echo("")
 
     by_field: dict[str, list[ValidationIssue]] = defaultdict(list)

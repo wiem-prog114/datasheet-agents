@@ -18,6 +18,7 @@ dependencies = [
     "google-genai==3.6.1",
     "PyMuPDF==2.2",
     "pdfplumber==0.11.11",
+    "pytesseract==0.3.13",
 ]
 
 [project.scripts]
