@@ -52,8 +52,10 @@ ValidationAgent: documented by Person B (`agents/validation.py`).
 
 ## Limites connues
 
-- **Testé sur STM32F407VG, 20 premières pages, avec gemini-3.5-flash-lite :**
-  - `gpio_count` et `flash_kb` sont retournés comme `NA`. La cause n'est pas encore confirmée (suspicion : colonnes non détectées comme en-têtes de modèle ou ambiguïté de sous-colonnes — plusieurs valeurs présentes dans la colonne `STM32F407Vx` pour Flash).
-  - Un essai précédent sur 5 pages a retourné `gpio_count = 140` (maximum famille), marqué `OK` par l'extraction — illustrant le risque de valeur famille non détectée sans avertissement explicite.
-- **Faux avertissement « different columns »** : persiste sur certaines phrases en prose comportant deux nombres séparés par « to » avec des unités (ex. « up to 192+4 Kbytes »). La correction du `_RANGE_RE` réduit les cas mais ne les élimine pas tous.
-- **Datasheets longs** : la sélection de pages (scoring local + découpage en chunks) n'est pas encore implémentée. Les datasheets de plus de ~15 pages sont envoyés intégralement au LLM, ce qui peut dépasser les limites pratiques de contexte et augmenter le coût.
+- **Testé sur le datasheet complet STM32F405/407 (206 pages), modèle `STM32F407VG` :**
+  - 15 pages ont été envoyées au LLM : la page 16 a été sélectionnée, mais la page 15 (début de la Table 2) n'a pas été retenue par le scoring local.
+  - `gpio_count`, `ram_kb` et `package` sont retournés comme `NA`.
+  - `flash_kb = 1024` s'appuie sur une citation famille contenant « up to » (signalée par un `WARNING` pour vérification manuelle).
+- **Faux avertissement « different columns »** : persiste sur une phrase en prose décrivant la tension d'alimentation.
+- **Sélection de pages (datasheets longs)** : le filtrage repose sur un scoring local heuristique (sans LLM) et un seul appel au LLM, sans découpage ni fusion multi-appels ; une page pertinente non sélectionnée peut provoquer des `NA`.
+- **OCR (Tesseract)** : testé uniquement sur une page image générée localement, et non sur un vrai datasheet scanné ; l'OCR ne fournit que du texte brut, sans structure de tableau.
