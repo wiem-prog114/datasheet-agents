@@ -56,16 +56,36 @@ class PyMuPDFReader:
         pdf_path = _validate_pdf_path(path)
         pages: list[PageContent] = []
         try:
-            with pymupdf.open(pdf_path) as doc, pdfplumber.open(pdf_path) as plumber_doc:
+            with pymupdf.open(pdf_path) as doc:
                 if not doc.is_pdf:
                     raise PDFReadError(f"not a valid PDF document: {pdf_path}")
-                for page_num, (mupdf_page, plumber_page) in enumerate(
-                    zip(doc, plumber_doc.pages, strict=True), start=1
-                ):
-                    raw_text = mupdf_page.get_text("text")
-                    text = raw_text if raw_text.strip() else ""
-                    tables = _normalize_tables(plumber_page.extract_tables())
-                    pages.append(PageContent(page=page_num, text=text, tables=tables, is_ocr=False))
+                plumber_pages: list = []
+                plumber_doc = None
+                try:
+                    plumber_doc = pdfplumber.open(pdf_path)
+                    plumber_pages = list(plumber_doc.pages)
+                except Exception:
+                    plumber_pages = []
+                try:
+                    for page_num, mupdf_page in enumerate(doc, start=1):
+                        raw_text = mupdf_page.get_text("text")
+                        text = raw_text if raw_text.strip() else ""
+                        tables: list[list[list[str | None]]] = []
+                        if page_num - 1 < len(plumber_pages):
+                            # A single bad table or missing plumber page must not crash
+                            # the whole PDF; keep the page text.
+                            try:
+                                tables = _normalize_tables(
+                                    plumber_pages[page_num - 1].extract_tables()
+                                )
+                            except Exception:
+                                tables = []
+                        pages.append(
+                            PageContent(page=page_num, text=text, tables=tables, is_ocr=False)
+                        )
+                finally:
+                    if plumber_doc is not None:
+                        plumber_doc.close()
         except PDFReadError:
             raise
         except Exception as exc:

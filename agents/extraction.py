@@ -10,6 +10,7 @@ page that actually supports that value.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from datetime import date
@@ -28,10 +29,25 @@ from domain.models import (
 from domain.naming import compact
 from domain.schema import ExtractionSchema, FieldSpec, FieldType
 from ports.llm import LLMProvider
+from ports.ocr import OCRProvider
 from ports.pdf_reader import PDFReader
 
 _MODEL_HEADER_PREFIX_WORDS = frozenset(
-    {"", "model", "models", "type", "variant", "modell", "modèle"}
+    {
+        "",
+        "model",
+        "models",
+        "type",
+        "variant",
+        "modell",
+        "modèle",
+        "peripherals",
+        "peripheral",
+        "features",
+        "parameter",
+        "device",
+        "part",
+    }
 )
 _TRUE_TOKENS = frozenset({"true", "yes", "integrated", "included", "available", "ja", "oui", "1"})
 _FALSE_TOKENS = frozenset({"false", "no", "none", "not", "nein", "non", "0"})
@@ -41,11 +57,31 @@ _UNIT_MULTIPLIERS: dict[tuple[str, str], float] = {
     ("kva", "va"): 1000.0,
     ("mva", "va"): 1_000_000.0,
     ("kv", "v"): 1000.0,
+    ("mv", "v"): 0.001,
+    ("v", "mv"): 1000.0,
+    ("ma", "a"): 0.001,
+    ("a", "ma"): 1000.0,
     ("w", "kw"): 0.001,
     ("va", "kva"): 0.001,
     ("v", "kv"): 0.001,
     ("g", "kg"): 0.001,
     ("kg", "g"): 1000.0,
+    # Frequency
+    ("hz", "khz"): 0.001,
+    ("khz", "hz"): 1000.0,
+    ("khz", "mhz"): 0.001,
+    ("mhz", "khz"): 1000.0,
+    ("hz", "mhz"): 1e-6,
+    ("mhz", "hz"): 1_000_000.0,
+    ("ghz", "mhz"): 1000.0,
+    ("mhz", "ghz"): 0.001,
+    # Binary memory (IEC/JEDEC convention: 1 MB = 1024 KB, 1 GB = 1024 MB)
+    ("mb", "kb"): 1024.0,
+    ("kb", "mb"): 1.0 / 1024.0,
+    ("gb", "mb"): 1024.0,
+    ("mb", "gb"): 1.0 / 1024.0,
+    ("gb", "kb"): 1024.0 * 1024.0,
+    ("kb", "gb"): 1.0 / (1024.0 * 1024.0),
 }
 
 
@@ -101,9 +137,22 @@ def _guess_value_start(rows: list[list[str | None]]) -> int:
     # Check if col 0 is mostly empty (rotated section sidebar) while col 1 holds labels.
     col0_filled = sum(r[0] is not None for r in rows)
     col1_filled = sum(r[1] is not None for r in rows)
-    label_col = 1 if col0_filled <= max(1, len(rows) // 3) and col1_filled > col0_filled else 0
+    if col0_filled <= max(1, len(rows) // 3) and (
+        col1_filled > col0_filled
+        or (col1_filled == col0_filled and width >= 4 and rows[0][1] is None and rows[0][2] is None)
+    ):
+        label_col = 1
+    else:
+        label_col = 0
     cand = label_col + 1
     if cand + 1 < width:
+        # Sub-label column (row 0 empty in col 1 while data rows indent sub-labels under col 0).
+        if (
+            label_col == 0
+            and rows[0][cand] is None
+            and any(r[0] is None and r[cand] is not None for r in rows[1:])
+        ):
+            return cand + 1
         # Short tokens (<= 8 chars, e.g. 'W', 'V', '%') in cand indicate a unit column.
         col_vals = [r[cand] for r in rows if r[cand] is not None]
         if (
@@ -135,16 +184,25 @@ def _detect_model_header(
 
     Returns ``(header_row_idx, distinct_model_names, expanded_col_headers)`` or ``None``.
     """
-    for idx in range(min(2, len(rows))):
+    if len(rows) < 2:
+        return None
+    for idx in range(2):
         row = rows[idx]
         prefix = [c or "" for c in row[:val_start]]
-        if not all(p.lower() in _MODEL_HEADER_PREFIX_WORDS for p in prefix):
-            continue
         tail = row[val_start:]
         non_empty = [c for c in tail if c is not None]
         if len(non_empty) < 2 or len(set(non_empty)) != len(non_empty):
             continue
         if _looks_like_repeating_subheader(tail):
+            continue
+        prefix_ok = all(p.lower() in _MODEL_HEADER_PREFIX_WORDS for p in prefix)
+        top_alpha_header = (
+            idx == 0
+            and sum(bool(p) for p in prefix) <= 1
+            and len(non_empty) >= 3
+            and all(any(ch.isalpha() for ch in c) for c in non_empty)
+        )
+        if not (prefix_ok or top_alpha_header):
             continue
         expanded: list[str] = []
         current = ""
@@ -219,36 +277,48 @@ def _format_table(
     return "\n".join(lines)
 
 
+def _format_page_tables_text(page: PageContent) -> str:
+    """Return the formatted table text for one page (the same text sent in the LLM prompt).
+
+    Used both by :func:`format_pages_for_prompt` and by :func:`_snippet_on_page` so that
+    snippets quoted from the formatted representation (with ``|`` and ``←`` markers) can be
+    verified in code — without calling the LLM again.
+    """
+    parts: list[str] = []
+    active_models: list[str] = []
+    table_num = 0
+    for raw_table in page.tables:
+        rows = _clean_table(raw_table)
+        if not rows:
+            continue
+        table_num += 1
+        val_start = _guess_value_start(rows)
+        detected = _detect_model_header(rows, val_start)
+        if detected is not None:
+            header_row_idx, active_models, expanded = detected
+            parts.append(
+                _format_table(table_num, rows, val_start, expanded, "model headers", header_row_idx)
+            )
+        else:
+            inherited = _can_inherit_headers(rows, val_start, active_models)
+            parts.append(
+                _format_table(
+                    table_num, rows, val_start, inherited, "inherited model headers", None
+                )
+            )
+    return "\n".join(parts)
+
+
 def format_pages_for_prompt(pages: list[PageContent]) -> str:
     """Format all pages (unambiguous table headers + raw page text) for the LLM prompt."""
     sections: list[str] = []
     for page in pages:
-        parts = [f"=== PAGE {page.page} ==="]
-        active_models: list[str] = []
-        table_num = 0
-        for raw_table in page.tables:
-            rows = _clean_table(raw_table)
-            if not rows:
-                continue
-            table_num += 1
-            val_start = _guess_value_start(rows)
-            detected = _detect_model_header(rows, val_start)
-            if detected is not None:
-                header_row_idx, active_models, expanded = detected
-                parts.append(
-                    _format_table(
-                        table_num, rows, val_start, expanded, "model headers", header_row_idx
-                    )
-                )
-            else:
-                inherited = _can_inherit_headers(rows, val_start, active_models)
-                parts.append(
-                    _format_table(
-                        table_num, rows, val_start, inherited, "inherited model headers", None
-                    )
-                )
-        parts.append("RAW PAGE TEXT:")
-        parts.append(page.text if page.text else "(empty text layer)")
+        parts = [
+            f"=== PAGE {page.page} ===",
+            _format_page_tables_text(page),
+            "RAW PAGE TEXT:",
+            page.text if page.text else "(empty text layer)",
+        ]
         sections.append("\n".join(parts))
     return "\n\n".join(sections)
 
@@ -256,8 +326,13 @@ def format_pages_for_prompt(pages: list[PageContent]) -> str:
 # ----------------------------------------------------------- value verification
 
 
-def _page_searchable_blobs(page: PageContent) -> tuple[str, str]:
-    """Return normalized (page_text, table_text) blobs for snippet matching."""
+def _page_searchable_blobs(page: PageContent) -> tuple[str, str, str]:
+    """Return (page_text, raw_table_blob, formatted_table_blob) for snippet matching.
+
+    Three blobs are searched so that snippets quoted from either the raw page text,
+    the space-joined cell representation, or the formatted ``|``/``←`` representation
+    that the LLM receives in the prompt are all accepted.
+    """
     text_blob = _norm_ws(page.text)
     row_strings: list[str] = []
     for table in page.tables:
@@ -265,16 +340,20 @@ def _page_searchable_blobs(page: PageContent) -> tuple[str, str]:
             cells = [_norm_ws(c) for c in row if c is not None and _norm_ws(c)]
             if cells:
                 row_strings.append(" ".join(cells))
-    table_blob = _norm_ws(" ".join(row_strings))
-    return text_blob, table_blob
+    raw_table_blob = _norm_ws(" ".join(row_strings))
+    # Formatted blob: same representation we send to the LLM (includes | and ← markers,
+    # and [shared across columns: ...] annotations).  Calling _format_page_tables_text
+    # here is correct because the function is deterministic and cheap for a single page.
+    formatted_table_blob = _norm_ws(_format_page_tables_text(page))
+    return text_blob, raw_table_blob, formatted_table_blob
 
 
 def _snippet_on_page(snippet: str, page: PageContent) -> bool:
     norm = _norm_ws(snippet)
     if not norm or not re.search(r"[A-Za-z0-9]", norm):
         return False
-    text_blob, table_blob = _page_searchable_blobs(page)
-    return norm in text_blob or norm in table_blob
+    text_blob, raw_table_blob, formatted_table_blob = _page_searchable_blobs(page)
+    return norm in text_blob or norm in raw_table_blob or norm in formatted_table_blob
 
 
 def _parse_number_token(token: str) -> float | None:
@@ -297,7 +376,7 @@ def _parse_number_token(token: str) -> float | None:
 _NUM_UNIT_RE = re.compile(
     r"(?<![A-Za-z0-9.])"
     r"([+-]?\d+(?:[.,]\d+)*)"
-    r"(?:\s*(%|°C|[kKmMgG]?[WwVvAa]+|~))?"
+    r"(?:\s*(%|°C|[kKmMgG]?(?:[WwVvAa]+|[Hh][Zz]|[Bb])|[mMuUµ]?[sS]|~))?"
 )
 
 
@@ -334,6 +413,14 @@ def _snippet_supports_number(target: float, spec: FieldSpec, snippet: str) -> bo
 
 def _snippet_supports_value(value: Scalar, spec: FieldSpec, snippet: str) -> bool:
     if spec.type in (FieldType.NUMBER, FieldType.INTEGER):
+        if isinstance(value, str) and "/" in value:
+            if "/" not in snippet:
+                return False
+            parts = [p.strip() for p in value.split("/")]
+            if len(parts) < 2 or any(not p for p in parts):
+                return False
+            nums = [_parse_number_token(p) for p in parts]
+            return all(n is not None and _snippet_supports_number(n, spec, snippet) for n in nums)
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False
         return _snippet_supports_number(float(value), spec, snippet)
@@ -367,9 +454,31 @@ parse_number_token = _parse_number_token
 snippet_supports_value = _snippet_supports_value
 
 
-def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
+def _coerce_slash_numbers(raw: str, spec: FieldSpec) -> str | None:
+    """Normalize slash-separated numeric values (e.g. '220 / 230 / 240' -> '220/230/240')."""
+    if "/" not in raw:
+        return None
+    parts = [p.strip() for p in raw.split("/")]
+    if len(parts) < 2 or any(not p for p in parts):
+        return None
+    normalized: list[str] = []
+    for part in parts:
+        num = _parse_number_token(part)
+        if num is None:
+            return None
+        if spec.type is FieldType.INTEGER and not num.is_integer():
+            return None
+        normalized.append(str(int(num)) if num.is_integer() else part)
+    return "/".join(normalized)
+
+
+def _coerce_value(raw: Scalar | None, spec: FieldSpec, *, allow_slash: bool = False) -> Scalar:
     if raw is None or raw == NA:
         return NA
+    if allow_slash and spec.type in (FieldType.NUMBER, FieldType.INTEGER) and isinstance(raw, str):
+        multi = _coerce_slash_numbers(raw, spec)
+        if multi is not None:
+            return multi
     if spec.type is FieldType.INTEGER:
         if isinstance(raw, bool):
             raise ValueError(f"field '{spec.name}' expects integer, got bool")
@@ -399,7 +508,184 @@ def _coerce_value(raw: Scalar | None, spec: FieldSpec) -> Scalar:
     return raw
 
 
+DEFAULT_MAX_PAGES = 15
+DEFAULT_MAX_CHARS = 100_000
+DEFAULT_KEEP_FIRST_PAGES = 2
+
+_FIELD_STOPWORDS = frozenset(
+    {
+        "max",
+        "min",
+        "count",
+        "rated",
+        "nominal",
+        "operating",
+        "supply",
+        "type",
+        "value",
+        "total",
+        "per",
+        "in",
+        "of",
+        "the",
+        "and",
+        "or",
+        # Common units so unit-only tokens never inflate page scores
+        "w",
+        "kw",
+        "mw",
+        "va",
+        "kva",
+        "mva",
+        "v",
+        "kv",
+        "mv",
+        "a",
+        "ma",
+        "hz",
+        "khz",
+        "mhz",
+        "ghz",
+        "kb",
+        "mb",
+        "gb",
+        "g",
+        "kg",
+        "c",
+        "mm",
+        "s",
+        "ms",
+        "us",
+    }
+)
+
+
+def _wildcard_x_matches(pdf_tok: str, target_tok: str) -> bool:
+    """Match lowercase 'x' in ``pdf_tok`` as a single-character wildcard [A-Za-z0-9]."""
+    if "x" not in pdf_tok or len(pdf_tok) < 4:
+        return False
+    if sum(ch != "x" for ch in pdf_tok if ch.isalnum()) < 2:
+        return False
+    pattern = "".join(r"[A-Za-z0-9]" if ch == "x" else re.escape(ch) for ch in pdf_tok)
+    return re.fullmatch(pattern, target_tok, re.IGNORECASE) is not None
+
+
+def _extract_schema_keywords(schema: ExtractionSchema) -> list[str]:
+    """Return distinctive lowercase keywords/synonyms from schema fields, dropping noise."""
+    keywords: list[str] = []
+    seen: set[str] = set()
+    unit_tokens = {f.unit.strip().lower() for f in schema.fields if f.unit and f.unit.strip()}
+
+    def _add(kw: str) -> None:
+        cleaned = _norm_ws(kw).lower()
+        if (
+            len(cleaned) <= 1
+            or cleaned in _FIELD_STOPWORDS
+            or cleaned in unit_tokens
+            or cleaned in seen
+        ):
+            return
+        seen.add(cleaned)
+        keywords.append(cleaned)
+
+    for spec in schema.fields:
+        for part in spec.name.split("_"):
+            _add(part)
+        for syn in spec.synonyms:
+            _add(syn)
+    return keywords
+
+
+def _page_searchable_text(page: PageContent) -> str:
+    parts = [page.text] if page.text else []
+    for table in page.tables:
+        for row in table:
+            cells = [_norm_ws(c) for c in row if c is not None and _norm_ws(c)]
+            if cells:
+                parts.append(" ".join(cells))
+    return _norm_ws(" ".join(parts))
+
+
+def score_page(
+    page: PageContent,
+    model: CleanedModel,
+    schema_keywords: list[str],
+) -> float:
+    """Score one page locally (no LLM) by schema keywords, model tokens, and tables."""
+    blob = _page_searchable_text(page)
+    if not blob:
+        return 0.0
+    blob_lower = blob.lower()
+    score = 0.0
+
+    # 1. Schema field fragments & synonyms (distinctive keywords only)
+    for kw in schema_keywords:
+        if kw in blob_lower:
+            score += 2.0 if " " in kw else 1.5
+
+    # 2. Target model tokens (exact or lowercase 'x' wildcard)
+    model_tokens = [t for t in re.split(r"[\s/]+", model.model.strip()) if len(t) > 1]
+    page_tokens = re.findall(r"[A-Za-z0-9.-]+", blob)
+    for m_tok in model_tokens:
+        exact_pat = rf"(?<![A-Za-z0-9.]){re.escape(m_tok)}(?![A-Za-z0-9.])"
+        if re.search(exact_pat, blob, re.IGNORECASE) is not None or any(
+            _wildcard_x_matches(p_tok, m_tok) for p_tok in page_tokens
+        ):
+            score += 4.0
+
+    # 3. Non-empty specification tables
+    non_empty_tables = sum(1 for t in page.tables if _clean_table(t))
+    score += non_empty_tables * 3.0
+    return score
+
+
+def select_pages(
+    pages: list[PageContent],
+    model: CleanedModel,
+    schema: ExtractionSchema,
+    *,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    max_chars: int = DEFAULT_MAX_CHARS,
+    keep_first_pages: int = DEFAULT_KEEP_FIRST_PAGES,
+) -> list[PageContent]:
+    """Select high-signal pages when a PDF exceeds ``max_pages`` or ``max_chars``.
+
+    Short datasheets within both limits are returned unchanged. Original 1-based page
+    numbers are always preserved.
+    """
+    if not pages:
+        return []
+    per_page_chars = [len(format_pages_for_prompt([p])) for p in pages]
+    if len(pages) <= max_pages and sum(per_page_chars) <= max_chars:
+        return list(pages)
+
+    keep_count = min(max(keep_first_pages, 0), max_pages, len(pages))
+    selected_indices: list[int] = list(range(keep_count))
+    used_chars = sum(per_page_chars[i] for i in selected_indices)
+
+    schema_keywords = _extract_schema_keywords(schema)
+    candidates: list[tuple[float, int]] = []
+    for idx in range(keep_count, len(pages)):
+        candidates.append((score_page(pages[idx], model, schema_keywords), idx))
+    # Highest score first; tie-break by earlier page index.
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+
+    for _score, idx in candidates:
+        if len(selected_indices) >= max_pages:
+            break
+        cost = per_page_chars[idx]
+        if used_chars + cost > max_chars and selected_indices:
+            continue
+        selected_indices.append(idx)
+        used_chars += cost
+
+    selected_indices.sort()
+    return [pages[i] for i in selected_indices]
+
+
 # ----------------------------------------------------------------------- agent
+
+_logger = logging.getLogger(__name__)
 
 
 class ExtractionAgent:
@@ -413,14 +699,30 @@ class ExtractionAgent:
         llm: LLMProvider,
         schema: ExtractionSchema,
         *,
+        ocr: OCRProvider | None = None,
+        ocr_languages: tuple[str, ...] = ("eng",),
+        max_pages: int = DEFAULT_MAX_PAGES,
+        max_chars: int = DEFAULT_MAX_CHARS,
+        keep_first_pages: int = DEFAULT_KEEP_FIRST_PAGES,
+        multi_value_fields: set[str] | frozenset[str] = frozenset(),
         max_retries: int = 2,
         temperature: float = 0.0,
     ) -> None:
         self.pdf_reader = pdf_reader
         self.llm = llm
         self.schema = schema
+        self.ocr = ocr
+        self.ocr_languages = ocr_languages
+        self.max_pages = max_pages
+        self.max_chars = max_chars
+        self.keep_first_pages = keep_first_pages
+        self.multi_value_fields = frozenset(multi_value_fields)
         self.max_retries = max_retries
         self.temperature = temperature
+        self.last_ocr_warnings: list[str] = []
+        self.last_total_pages: int = 0
+        self.last_selected_pages: list[int] = []
+        self.last_page_selection_note: str | None = None
 
     def build_prompt(self, model: CleanedModel, pages: list[PageContent]) -> str:
         schema_lines = []
@@ -428,9 +730,14 @@ class ExtractionAgent:
             unit = f.unit or "none"
             syns = ", ".join(f.synonyms) if f.synonyms else "none"
             req = "required" if f.required else "optional"
+            multi_hint = (
+                ' [if slash-separated values are listed, keep all joined with "/" e.g. "220/230"]'
+                if f.name in self.multi_value_fields
+                else ""
+            )
             schema_lines.append(
                 f"- {f.name} ({f.type.value}, unit={unit}, {req}): {f.description} "
-                f"[synonyms: {syns}]"
+                f"[synonyms: {syns}]{multi_hint}"
             )
         doc_text = format_pages_for_prompt(pages)
         return (
@@ -440,8 +747,13 @@ class ExtractionAgent:
             "Task: Extract the technical datasheet fields below ONLY for the exact target model.\n"
             "Rules:\n"
             "1. Family datasheets contain multiple model columns and merged cells ('←'). "
-            "Pick ONLY the target model's column. Some tables do not repeat the model header; "
-            "use the table's inherited headers when shown, or skip if ambiguous.\n"
+            "Pick ONLY the target model's column, preferring an exact column name over a "
+            "wildcard column. Lowercase 'x' in a column header acts as a single-character "
+            "wildcard (matching one letter/digit of the target model). If a wildcard column "
+            "splits into multiple sub-columns with different values, only pick one if the "
+            "datasheet shows which sub-column belongs to the target model; otherwise return "
+            '"NA". Some tables do not repeat the model header; use the table\'s inherited '
+            "headers when shown, or skip if ambiguous.\n"
             "2. If the target model is not in the PDF, or a field is missing/ambiguous for that "
             'model, set value to "NA" (with page=null, snippet=null, confidence=0.0).\n'
             "3. Every non-NA value MUST match the schema field type and unit, and MUST include "
@@ -454,14 +766,89 @@ class ExtractionAgent:
             f"Datasheet content:\n{doc_text}"
         )
 
-    def run(self, model: CleanedModel, pdf_path: Path) -> ExtractionResult:
+    def prepare_pages(self, pdf_path: Path) -> list[PageContent]:
+        """Read PDF pages and run OCR fallback on pages with no text layer."""
+        pdf_path = Path(pdf_path)
+        raw_pages = self.pdf_reader.read_pages(pdf_path)
+        self.last_ocr_warnings = []
+        prepared: list[PageContent] = []
+        for page in raw_pages:
+            if page.text.strip():
+                prepared.append(page)
+                continue
+            if self.ocr is None:
+                msg = (
+                    f"page {page.page} has no text layer and OCR is unavailable; "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+                continue
+            try:
+                ocr_text = self.ocr.ocr_page(pdf_path, page.page, languages=self.ocr_languages)
+            except Exception as exc:
+                msg = (
+                    f"page {page.page} has no text layer and OCR failed ({exc}); "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+                continue
+            if ocr_text and ocr_text.strip():
+                prepared.append(
+                    PageContent(
+                        page=page.page,
+                        text=ocr_text,
+                        tables=page.tables,
+                        is_ocr=True,
+                    )
+                )
+            else:
+                msg = (
+                    f"page {page.page} has no text layer and OCR returned no text; "
+                    "NA values may reflect unreadable scanned content"
+                )
+                _logger.warning(msg)
+                self.last_ocr_warnings.append(msg)
+                prepared.append(page)
+        return prepared
+
+    def run(
+        self,
+        model: CleanedModel,
+        pdf_path: Path,
+        *,
+        pages: list[PageContent] | None = None,
+    ) -> ExtractionResult:
         start = time.perf_counter()
         pdf_path = Path(pdf_path)
-        pages = self.pdf_reader.read_pages(pdf_path)
+        if pages is None:
+            pages = self.prepare_pages(pdf_path)
         source_file = str(pdf_path)
         page_by_num = {p.page: p for p in pages}
 
-        prompt = self.build_prompt(model, pages)
+        selected_pages = select_pages(
+            pages,
+            model,
+            self.schema,
+            max_pages=self.max_pages,
+            max_chars=self.max_chars,
+            keep_first_pages=self.keep_first_pages,
+        )
+        self.last_total_pages = len(pages)
+        self.last_selected_pages = [p.page for p in selected_pages]
+        if len(selected_pages) < len(pages):
+            sent_str = ", ".join(str(p) for p in self.last_selected_pages)
+            self.last_page_selection_note = (
+                f"sent pages [{sent_str}] ({len(selected_pages)}/{len(pages)}); "
+                "NA values may be due to skipped pages"
+            )
+        else:
+            self.last_page_selection_note = None
+
+        prompt = self.build_prompt(model, selected_pages)
         json_schema = _LLMExtractionResponse.model_json_schema()
 
         tokens_in = 0
@@ -522,7 +909,11 @@ class ExtractionAgent:
                 raise ValueError(f"unknown schema field {entry.field!r}")
             if entry.field in out:
                 raise ValueError(f"duplicate schema field {entry.field!r}")
-            coerced = _coerce_value(entry.value, known[entry.field])
+            coerced = _coerce_value(
+                entry.value,
+                known[entry.field],
+                allow_slash=entry.field in self.multi_value_fields,
+            )
             out[entry.field] = (coerced, entry)
         return out
 
@@ -534,17 +925,27 @@ class ExtractionAgent:
         page_by_num: dict[int, PageContent],
         source_file: str,
     ) -> ExtractedValue:
+        def _reject(reason: str) -> ExtractedValue:
+            _logger.debug(
+                "REJECT %s=%r  reason=%s  snippet=%r",
+                spec.name,
+                value,
+                reason,
+                (entry.snippet or "")[:120],
+            )
+            return ExtractedValue.na(spec.name, source_file=source_file)
+
         if value == NA:
             return ExtractedValue.na(spec.name, source_file=source_file)
         if entry.page is None or entry.page not in page_by_num:
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"page {entry.page!r} not in PDF")
         if not entry.snippet or not entry.snippet.strip():
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject("empty snippet")
         page = page_by_num[entry.page]
         if not _snippet_on_page(entry.snippet, page):
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"snippet not found on page {entry.page}")
         if not _snippet_supports_value(value, spec, entry.snippet):
-            return ExtractedValue.na(spec.name, source_file=source_file)
+            return _reject(f"snippet does not support value {value!r} (type={spec.type.value})")
         return ExtractedValue(
             field=spec.name,
             value=value,

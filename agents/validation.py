@@ -1,10 +1,8 @@
 """ValidationAgent (Person B) — code-first verification and cross-checks on extracted values.
 
 Reuses quote/value verification from ``agents.extraction`` without duplicating it,
-cross-checks rated AC power against CSV power, checks plausible ranges from
-``config/validation_rules.yaml``, checks target model presence across the PDF,
-flags multi-column rows whose columns differ, and flags dual-voltage nominal AC
-sources (e.g. ``220/230``).
+and drives all field-specific checks (CSV cross-checks, plausible ranges, slash-pair
+warnings, tilde tokens) from ``ValidationRules`` so no field names are hardcoded.
 """
 
 from __future__ import annotations
@@ -42,11 +40,24 @@ class RangeRule(_Frozen):
     unit: str | None = None
     min: float | None = None
     max: float | None = None
+    allow_slash_values: bool = False
+    flag_slash_values: bool = False
+    allow_tilde_token: bool = False
+
+
+class CSVCrosscheckRule(_Frozen):
+    field: str = Field(min_length=1)
+    model_attr: str = "ac_power_w"
+    unit: str = "W"
+    tolerance: float | None = Field(default=None, ge=0.0, le=1.0)
+    suppress_multicolumn_on_match: bool = True
 
 
 class ValidationRules(_Frozen):
     version: str = "1"
     power_tolerance: float = Field(default=0.05, ge=0.0, le=1.0)
+    csv_crosschecks: tuple[CSVCrosscheckRule, ...] = ()
+    family_qualifier_words: tuple[str, ...] = ()
     ranges: dict[str, RangeRule] = Field(default_factory=dict)
 
 
@@ -69,13 +80,28 @@ def _convert_unit(value: float, from_unit: str | None, to_unit: str | None) -> f
     return value * mult if mult is not None else None
 
 
+def _wildcard_x_matches(pdf_tok: str, target_tok: str) -> bool:
+    """Match lowercase 'x' in ``pdf_tok`` as a single-character wildcard [A-Za-z0-9]."""
+    if "x" not in pdf_tok or len(pdf_tok) < 4:
+        return False
+    if sum(ch != "x" for ch in pdf_tok if ch.isalnum()) < 2:
+        return False
+    pattern = "".join(r"[A-Za-z0-9]" if ch == "x" else re.escape(ch) for ch in pdf_tok)
+    return re.fullmatch(pattern, target_tok, re.IGNORECASE) is not None
+
+
 def _token_present(token: str, full_text: str) -> bool:
     pattern = rf"(?<![A-Za-z0-9.]){re.escape(token)}(?![A-Za-z0-9.])"
-    return re.search(pattern, full_text, re.IGNORECASE) is not None
+    if re.search(pattern, full_text, re.IGNORECASE) is not None:
+        return True
+    for m in re.finditer(r"[A-Za-z0-9.-]+", full_text):
+        if _wildcard_x_matches(m.group(0), token):
+            return True
+    return False
 
 
 def _missing_model_tokens(model_name: str, pages: list[PageContent]) -> list[str]:
-    """Check model tokens separately so 'Primo GEN24' + '5.0' needn't be contiguous."""
+    """Check model tokens separately so multi-part model names needn't be contiguous."""
     parts: list[str] = []
     for p in pages:
         if p.text:
@@ -129,19 +155,24 @@ def _find_matching_table_row(
 
 
 _RANGE_RE = re.compile(
-    r"(?<![A-Za-z0-9.])([+-]?\d+(?:[.,]\d+)*)\s*(?:-|–|to)\s*([+-]?\d+(?:[.,]\d+)*)"
+    r"(?<![A-Za-z0-9.])([+-]?\d+(?:[.,]\d+)*)"
+    r"(?:\s*(?:%|°C|[kKmMgG]?(?:[WwVvAa]+|[Hh][Zz]|[Bb])|[mMuUµ]?[sS]))?"
+    r"\s*(?:-|–|to)\s*"
+    r"([+-]?\d+(?:[.,]\d+)*)"
 )
 _PAIR_RE = re.compile(r"(?<![A-Za-z0-9.])(\d+(?:[.,]\d+)*)\s*/\s*(\d+(?:[.,]\d+)*)")
-_PHASE_RE = re.compile(r"(?<![A-Za-z0-9.])(\d+)\s*~")
+_TILDE_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(\d+)\s*~")
 _STANDALONE_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])([+-]?\d+(?:[.,]\d+)*)")
-_IP_CODE_RE = re.compile(r"\bIP\s*\d{2}\b", re.IGNORECASE)
-_DUAL_VOLTAGE_RE = re.compile(r"\b\d{2,3}\s*/\s*\d{2,3}\b")
+_CODE_TOKEN_RE = re.compile(r"\b(?:(?i:IP)\s*\d{2}|[A-Z]{2,6}-?\d{2,4}[A-Z0-9]*)\b")
+_SLASH_PAIR_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*/\s*\d+(?:[.,]\d+)?\b")
 
 
-def _extract_snippet_column_tokens(snippet: str, spec: FieldSpec) -> list[str]:
+def _extract_snippet_column_tokens(
+    snippet: str, spec: FieldSpec, *, allow_tilde: bool = False
+) -> list[str]:
     """Extract column-level value tokens without splitting ranges or slash pairs."""
     if spec.type is FieldType.STRING:
-        return [compact(m.group(0)) for m in _IP_CODE_RE.finditer(snippet)]
+        return [compact(m.group(0)) for m in _CODE_TOKEN_RE.finditer(snippet)]
     if spec.type not in (FieldType.NUMBER, FieldType.INTEGER):
         return []
 
@@ -167,11 +198,11 @@ def _extract_snippet_column_tokens(snippet: str, spec: FieldSpec) -> list[str]:
             tokens.append(f"pair:{a}/{b}")
             covered.append(m.span())
 
-    for m in _PHASE_RE.finditer(snippet):
+    for m in _TILDE_NUM_RE.finditer(snippet):
         if _overlaps(*m.span()):
             continue
-        if spec.name == "phases":
-            tokens.append(f"phase:{int(m.group(1))}")
+        if allow_tilde:
+            tokens.append(f"tilde:{int(m.group(1))}")
         covered.append(m.span())
 
     for m in _STANDALONE_NUM_RE.finditer(snippet):
@@ -185,7 +216,9 @@ def _extract_snippet_column_tokens(snippet: str, spec: FieldSpec) -> list[str]:
     return tokens
 
 
-def _has_multiple_column_values(ev: ExtractedValue, spec: FieldSpec, page: PageContent) -> bool:
+def _has_multiple_column_values(
+    ev: ExtractedValue, spec: FieldSpec, page: PageContent, *, allow_tilde: bool = False
+) -> bool:
     if not ev.snippet:
         return False
     matched = _find_matching_table_row(ev.snippet, page)
@@ -194,7 +227,7 @@ def _has_multiple_column_values(ev: ExtractedValue, spec: FieldSpec, page: PageC
         tail = [c for c in row[val_start:] if c is not None]
         if tail:
             return len(set(tail)) >= 2
-    col_tokens = _extract_snippet_column_tokens(ev.snippet, spec)
+    col_tokens = _extract_snippet_column_tokens(ev.snippet, spec, allow_tilde=allow_tilde)
     return len(set(col_tokens)) >= 2
 
 
@@ -202,7 +235,7 @@ def _has_multiple_column_values(ev: ExtractedValue, spec: FieldSpec, page: PageC
 
 
 class ValidationAgent:
-    """Validates extracted values using quote verification, CSV power, ranges, and ambiguity."""
+    """Validates extracted values using quote verification, configured crosschecks, and ranges."""
 
     name = "validation"
 
@@ -272,81 +305,100 @@ class ValidationAgent:
             else:
                 checked[field_name] = ev.model_copy(update={"verified": True})
 
-        # 2. Cross-check rated_ac_power against CSV ac_power_w (skip if ac_power_w is None).
-        power_matches_csv = False
-        ac_ev = checked.get("rated_ac_power")
-        if ac_ev is not None and not ac_ev.is_na and model.ac_power_w is not None:
-            power_spec = self.schema.get("rated_ac_power")
-            extracted_w = (
-                _convert_unit(float(ac_ev.value), ac_ev.unit or power_spec.unit or "W", "W")
-                if not isinstance(ac_ev.value, bool) and isinstance(ac_ev.value, (int, float))
-                else None
-            )
-            if extracted_w is None:
+        # 2. Rule-driven CSV cross-checks (e.g. rated_ac_power vs CleanedModel.ac_power_w).
+        suppressed_multicolumn: set[str] = set()
+        for cc in self.rules.csv_crosschecks:
+            ev = checked.get(cc.field)
+            csv_val = getattr(model, cc.model_attr, None)
+            if ev is None or ev.is_na or csv_val is None:
+                continue
+            if isinstance(ev.value, bool) or not isinstance(ev.value, (int, float)):
+                continue
+            spec = self.schema.get(cc.field)
+            extracted_val = _convert_unit(float(ev.value), ev.unit or spec.unit or cc.unit, cc.unit)
+            if extracted_val is None:
                 issues.append(
                     ValidationIssue(
                         model_id=result.model_id,
-                        field="rated_ac_power",
+                        field=cc.field,
                         severity=Severity.WARNING,
-                        reason=f"cannot convert unit {ac_ev.unit!r} to W for CSV power check",
-                        value=ac_ev.value,
+                        reason=(f"cannot convert unit {ev.unit!r} to {cc.unit} for CSV crosscheck"),
+                        value=ev.value,
                     )
                 )
+                continue
+            tol = cc.tolerance if cc.tolerance is not None else self.rules.power_tolerance
+            allowed = tol * max(float(csv_val), 1.0)
+            if abs(extracted_val - float(csv_val)) <= allowed:
+                if cc.suppress_multicolumn_on_match:
+                    suppressed_multicolumn.add(cc.field)
             else:
-                allowed = self.rules.power_tolerance * max(model.ac_power_w, 1.0)
-                if abs(extracted_w - model.ac_power_w) <= allowed:
-                    power_matches_csv = True
-                else:
-                    issues.append(
-                        ValidationIssue(
-                            model_id=result.model_id,
-                            field="rated_ac_power",
-                            severity=Severity.WARNING,
-                            reason=(
-                                f"extracted power {extracted_w:g} W differs from CSV "
-                                f"{model.ac_power_w:g} W beyond "
-                                f"{self.rules.power_tolerance:.0%} tolerance"
-                            ),
-                            value=ac_ev.value,
-                        )
+                issues.append(
+                    ValidationIssue(
+                        model_id=result.model_id,
+                        field=cc.field,
+                        severity=Severity.WARNING,
+                        reason=(
+                            f"extracted {cc.field} {extracted_val:g} {cc.unit} differs from "
+                            f"CSV {float(csv_val):g} {cc.unit} beyond {tol:.0%} tolerance"
+                        ),
+                        value=ev.value,
                     )
+                )
 
-        # 3. Plausible ranges, multi-column ambiguity, and nominal_ac_voltage dual values.
+        # 3. Plausible ranges, multi-column ambiguity, and rule-driven slash-pair warnings.
         for field_name, ev in checked.items():
             if ev.is_na:
                 continue
             spec = self.schema.get(field_name)
-
             rule = self.rules.ranges.get(field_name)
-            if (
-                rule is not None
-                and not isinstance(ev.value, bool)
-                and isinstance(ev.value, (int, float))
-            ):
-                scaled = _convert_unit(
-                    float(ev.value), ev.unit or spec.unit, rule.unit or spec.unit
-                )
-                if scaled is not None and (
-                    (rule.min is not None and scaled < rule.min)
-                    or (rule.max is not None and scaled > rule.max)
-                ):
-                    issues.append(
-                        ValidationIssue(
-                            model_id=result.model_id,
-                            field=field_name,
-                            severity=Severity.WARNING,
-                            reason=(
-                                f"value {scaled:g} {rule.unit or ''} is outside plausible range "
-                                f"[{rule.min}, {rule.max}]"
-                            ).strip(),
-                            value=ev.value,
-                        )
-                    )
 
+            if ev.page in page_by_num and page_by_num[ev.page].is_ocr:
+                issues.append(
+                    ValidationIssue(
+                        model_id=result.model_id,
+                        field=field_name,
+                        severity=Severity.WARNING,
+                        reason=f"extracted from OCR page {ev.page}; manual review needed",
+                        value=ev.value,
+                    )
+                )
+
+            if rule is not None and not isinstance(ev.value, bool):
+                numeric_candidates: list[float] = []
+                if isinstance(ev.value, (int, float)):
+                    numeric_candidates = [float(ev.value)]
+                elif rule.allow_slash_values and isinstance(ev.value, str) and "/" in ev.value:
+                    parsed = [parse_number_token(part.strip()) for part in ev.value.split("/")]
+                    if all(p is not None for p in parsed):
+                        numeric_candidates = [float(p) for p in parsed if p is not None]
+
+                for raw_num in numeric_candidates:
+                    scaled = _convert_unit(raw_num, ev.unit or spec.unit, rule.unit or spec.unit)
+                    if scaled is not None and (
+                        (rule.min is not None and scaled < rule.min)
+                        or (rule.max is not None and scaled > rule.max)
+                    ):
+                        issues.append(
+                            ValidationIssue(
+                                model_id=result.model_id,
+                                field=field_name,
+                                severity=Severity.WARNING,
+                                reason=(
+                                    f"value {scaled:g} {rule.unit or ''} is outside "
+                                    f"plausible range [{rule.min}, {rule.max}]"
+                                ).strip(),
+                                value=ev.value,
+                            )
+                        )
+
+            allow_tilde = rule.allow_tilde_token if rule is not None else False
             if (
                 ev.page in page_by_num
-                and not (field_name == "rated_ac_power" and power_matches_csv)
-                and _has_multiple_column_values(ev, spec, page_by_num[ev.page])
+                and field_name not in suppressed_multicolumn
+                and _has_multiple_column_values(
+                    ev, spec, page_by_num[ev.page], allow_tilde=allow_tilde
+                )
             ):
                 issues.append(
                     ValidationIssue(
@@ -362,22 +414,47 @@ class ValidationAgent:
                 )
 
             if (
-                field_name == "nominal_ac_voltage"
+                rule is not None
+                and rule.flag_slash_values
                 and ev.snippet
-                and _DUAL_VOLTAGE_RE.search(ev.snippet)
+                and _SLASH_PAIR_RE.search(ev.snippet)
             ):
                 issues.append(
                     ValidationIssue(
                         model_id=result.model_id,
-                        field="nominal_ac_voltage",
+                        field=field_name,
                         severity=Severity.WARNING,
                         reason=(
-                            "source lists multiple nominal AC voltages (e.g. 220/230); "
+                            "source lists multiple slash-separated values (e.g. 220/230); "
                             "manual review needed"
                         ),
                         value=ev.value,
                     )
                 )
+
+            if self.rules.family_qualifier_words and ev.snippet:
+                matched_phrases = [
+                    phrase
+                    for phrase in self.rules.family_qualifier_words
+                    if re.search(
+                        rf"(?<![A-Za-z0-9]){re.escape(phrase)}(?![A-Za-z0-9])",
+                        ev.snippet,
+                        re.IGNORECASE,
+                    )
+                ]
+                if matched_phrases:
+                    issues.append(
+                        ValidationIssue(
+                            model_id=result.model_id,
+                            field=field_name,
+                            severity=Severity.WARNING,
+                            reason=(
+                                f"quote contains family/ceiling phrasing ({matched_phrases[0]!r}); "
+                                "verify value applies to target model"
+                            ),
+                            value=ev.value,
+                        )
+                    )
 
         checked_result = result.model_copy(update={"values": checked})
         return ValidationOutput(result=checked_result, issues=issues)

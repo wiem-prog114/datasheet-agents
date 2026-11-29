@@ -43,4 +43,19 @@ next run retries from `last_good_status` (search is not redone) up to
 
 **Important limitation:** These checks only prove that the value and quote appear on that page and agree with each other — **they cannot prove that the value came from the correct model column** in a multi-column family datasheet (for instance, picking a sibling model's column on the same page still produces a real quote that supports that sibling's value). Detecting wrong-column picks belongs to downstream cross-checks (e.g. `ValidationAgent` checking CSV rated power and variant column alignment).
 
-ValidationAgent: documented by Person B when implemented.
+### Product profiles & unit conversions
+- Product-specific schemas and validation rules live under `config/profiles/<name>/` (`schema.yaml` + `rules.yaml`), selected via `--profile` (default: `pv_inverter`; example: `microcontroller`).
+- `ExtractionAgent` and `ValidationAgent` contain no hardcoded field names; CSV cross-checks, slash-pair warnings (`flag_slash_values`), and tilde tokens (`allow_tilde_token`) are driven by `rules.yaml`.
+- Memory unit conversions follow the binary IEC/JEDEC convention: **1 MB = 1024 KB** (and **1 GB = 1024 MB**).
+
+ValidationAgent: documented by Person B (`agents/validation.py`).
+
+## Limites connues
+
+- **Testé sur le datasheet complet STM32F405/407 (206 pages), modèle `STM32F407VG` :**
+  - 15 pages ont été envoyées au LLM : la page 16 a été sélectionnée, mais la page 15 (début de la Table 2) n'a pas été retenue par le scoring local.
+  - `gpio_count`, `ram_kb` et `package` sont retournés comme `NA`.
+  - `flash_kb = 1024` s'appuie sur une citation famille contenant « up to » (signalée par un `WARNING` pour vérification manuelle).
+- **Faux avertissement « different columns »** : persiste sur une phrase en prose décrivant la tension d'alimentation.
+- **Sélection de pages (datasheets longs)** : le filtrage repose sur un scoring local heuristique (sans LLM) et un seul appel au LLM, sans découpage ni fusion multi-appels ; une page pertinente non sélectionnée peut provoquer des `NA`.
+- **OCR (Tesseract)** : testé uniquement sur une page image générée localement, et non sur un vrai datasheet scanné ; l'OCR ne fournit que du texte brut, sans structure de tableau.
