@@ -1,0 +1,11 @@
+Fabricant;Modèle;Champ;Valeur;Unité;Fichier;Page
+Fronius;Primo GEN24 5.0;rated_ac_power;5000;W;test.pdf;6
+Fronius;Primo GEN24 5.0;max_ac_apparent_power;5000;VA;test.pdf;6
+Fronius;Primo GEN24 5.0;nominal_ac_voltage;220/230;V;test.pdf;6
+Fronius;Primo GEN24 5.0;max_dc_voltage;600;V;test.pdf;6
+Fronius;Primo GEN24 5.0;mppt_count;2;;test.pdf;6
+Fronius;Primo GEN24 5.0;max_efficiency;97.6;%;test.pdf;7
+Fronius;Primo GEN24 5.0;euro_efficiency;97.2;%;test.pdf;7
+Fronius;Primo GEN24 5.0;phases;1;;test.pdf;6
+Fronius;Primo GEN24 5.0;ip_rating;IP66;;test.pdf;7
+Fronius;Primo GEN24 5.0;weight;15.4;kg;test.pdf;7
