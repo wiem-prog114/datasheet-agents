@@ -15,8 +15,9 @@ from dotenv import load_dotenv
 
 from adapters.gemini_llm import GeminiLLMProvider, LLMCallError, LLMConfigError
 from adapters.pdf_reader import PDFReadError, PyMuPDFReader
-from adapters.schema_loader import SchemaError, load_schema
-from adapters.validation_rules_loader import ValidationRulesError, load_validation_rules
+from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, load_profile
+from adapters.schema_loader import SchemaError
+from adapters.validation_rules_loader import ValidationRulesError
 from agents.extraction import ExtractionAgent
 from agents.validation import ValidationAgent
 from config.settings import Settings
@@ -31,6 +32,9 @@ def main(
     power_w: Annotated[
         float | None, typer.Option("--power-w", min=0, help="Simulated CSV AC power in W.")
     ] = None,
+    profile: Annotated[
+        str, typer.Option("--profile", help="Product profile under config/profiles/.")
+    ] = DEFAULT_PROFILE,
 ) -> None:
     """Extract and validate schema fields for one model from a datasheet PDF."""
     mfr = manufacturer.strip()
@@ -43,8 +47,7 @@ def main(
 
     try:
         settings = Settings.from_env()
-        schema = load_schema()
-        rules = load_validation_rules()
+        schema, rules = load_profile(profile)
         llm = GeminiLLMProvider.from_settings(settings)
         reader = PyMuPDFReader()
 
@@ -61,6 +64,7 @@ def main(
     except (
         FileNotFoundError,
         PDFReadError,
+        ProfileError,
         SchemaError,
         ValidationRulesError,
         LLMConfigError,

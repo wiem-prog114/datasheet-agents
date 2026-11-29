@@ -41,11 +41,31 @@ _UNIT_MULTIPLIERS: dict[tuple[str, str], float] = {
     ("kva", "va"): 1000.0,
     ("mva", "va"): 1_000_000.0,
     ("kv", "v"): 1000.0,
+    ("mv", "v"): 0.001,
+    ("v", "mv"): 1000.0,
+    ("ma", "a"): 0.001,
+    ("a", "ma"): 1000.0,
     ("w", "kw"): 0.001,
     ("va", "kva"): 0.001,
     ("v", "kv"): 0.001,
     ("g", "kg"): 0.001,
     ("kg", "g"): 1000.0,
+    # Frequency
+    ("hz", "khz"): 0.001,
+    ("khz", "hz"): 1000.0,
+    ("khz", "mhz"): 0.001,
+    ("mhz", "khz"): 1000.0,
+    ("hz", "mhz"): 1e-6,
+    ("mhz", "hz"): 1_000_000.0,
+    ("ghz", "mhz"): 1000.0,
+    ("mhz", "ghz"): 0.001,
+    # Binary memory (IEC/JEDEC convention: 1 MB = 1024 KB, 1 GB = 1024 MB)
+    ("mb", "kb"): 1024.0,
+    ("kb", "mb"): 1.0 / 1024.0,
+    ("gb", "mb"): 1024.0,
+    ("mb", "gb"): 1.0 / 1024.0,
+    ("gb", "kb"): 1024.0 * 1024.0,
+    ("kb", "gb"): 1.0 / (1024.0 * 1024.0),
 }
 
 
@@ -297,7 +317,7 @@ def _parse_number_token(token: str) -> float | None:
 _NUM_UNIT_RE = re.compile(
     r"(?<![A-Za-z0-9.])"
     r"([+-]?\d+(?:[.,]\d+)*)"
-    r"(?:\s*(%|°C|[kKmMgG]?[WwVvAa]+|~))?"
+    r"(?:\s*(%|°C|[kKmMgG]?(?:[WwVvAa]+|[Hh][Zz]|[Bb])|[mMuUµ]?[sS]|~))?"
 )
 
 

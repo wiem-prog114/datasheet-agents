@@ -24,8 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from adapters.csv_exporter import CsvExporter
 from adapters.gemini_llm import GeminiLLMProvider
 from adapters.pdf_reader import PyMuPDFReader
-from adapters.schema_loader import load_schema
-from adapters.validation_rules_loader import load_validation_rules
+from adapters.profile_loader import DEFAULT_PROFILE, load_profile
 from agents.extraction import ExtractionAgent, parse_number_token
 from agents.validation import ValidationAgent, ValidationRules
 from config.settings import Settings
@@ -299,12 +298,15 @@ def run_evaluation(
     out_dir: Path = DEFAULT_OUT_DIR,
     pdf_reader: PDFReader,
     llm: LLMProvider,
+    profile: str = DEFAULT_PROFILE,
     schema: ExtractionSchema | None = None,
     rules: ValidationRules | None = None,
 ) -> EvaluationReport:
     """Run extraction + validation on all ground-truth models and export reports."""
-    schema = schema or load_schema()
-    rules = rules or load_validation_rules()
+    if schema is None or rules is None:
+        prof_schema, prof_rules = load_profile(profile)
+        schema = schema or prof_schema
+        rules = rules or prof_rules
     gt_models = load_ground_truth(ground_truth_path)
     pdf_dir = Path(pdf_dir)
     out_dir = Path(out_dir)
@@ -577,6 +579,7 @@ def main(
     ] = DEFAULT_GROUND_TRUTH,
     pdf_dir: Annotated[Path, typer.Option(help="Folder containing PDFs")] = DEFAULT_PDF_DIR,
     out_dir: Annotated[Path, typer.Option(help="Output folder for CSV/Markdown")] = DEFAULT_OUT_DIR,
+    profile: Annotated[str, typer.Option(help="Product profile name")] = DEFAULT_PROFILE,
 ) -> None:
     """Run offline-capable evaluation against ground_truth.csv."""
     load_dotenv(override=False)
@@ -588,6 +591,7 @@ def main(
         out_dir=out_dir,
         pdf_reader=PyMuPDFReader(),
         llm=llm,
+        profile=profile,
     )
     typer.echo(
         f"Evaluated {report.total_models} models "

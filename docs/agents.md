@@ -43,4 +43,9 @@ next run retries from `last_good_status` (search is not redone) up to
 
 **Important limitation:** These checks only prove that the value and quote appear on that page and agree with each other — **they cannot prove that the value came from the correct model column** in a multi-column family datasheet (for instance, picking a sibling model's column on the same page still produces a real quote that supports that sibling's value). Detecting wrong-column picks belongs to downstream cross-checks (e.g. `ValidationAgent` checking CSV rated power and variant column alignment).
 
-ValidationAgent: documented by Person B when implemented.
+### Product profiles & unit conversions
+- Product-specific schemas and validation rules live under `config/profiles/<name>/` (`schema.yaml` + `rules.yaml`), selected via `--profile` (default: `pv_inverter`; example: `microcontroller`).
+- `ExtractionAgent` and `ValidationAgent` contain no hardcoded field names; CSV cross-checks, slash-pair warnings (`flag_slash_values`), and tilde tokens (`allow_tilde_token`) are driven by `rules.yaml`.
+- Memory unit conversions follow the binary IEC/JEDEC convention: **1 MB = 1024 KB** (and **1 GB = 1024 MB**).
+
+ValidationAgent: documented by Person B (`agents/validation.py`).

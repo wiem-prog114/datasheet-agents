@@ -1,0 +1,57 @@
+# Microcontroller extraction schema (example non-inverter profile).
+version: "1"
+fields:
+  - name: architecture
+    type: string
+    unit: null
+    description: CPU core architecture (e.g. ARM Cortex-M4, RISC-V).
+    synonyms: ["Core", "CPU", "Processor core", "Architecture"]
+    required: false
+  - name: max_clock_mhz
+    type: number
+    unit: MHz
+    description: Maximum CPU clock frequency.
+    synonyms: ["Max frequency", "Max. CPU frequency", "Operating frequency", "System clock"]
+    required: true
+  - name: flash_kb
+    type: number
+    unit: KB
+    description: Embedded Flash program memory size (1 MB = 1024 KB).
+    synonyms: ["Flash memory", "Program memory", "Flash size", "NVM"]
+    required: true
+  - name: ram_kb
+    type: number
+    unit: KB
+    description: Embedded SRAM size (1 MB = 1024 KB).
+    synonyms: ["SRAM", "RAM", "Data memory"]
+    required: true
+  - name: supply_voltage_min_v
+    type: number
+    unit: V
+    description: Minimum operating supply voltage (VDD min).
+    synonyms: ["Operating voltage", "Supply voltage", "VDD"]
+    required: true
+  - name: supply_voltage_max_v
+    type: number
+    unit: V
+    description: Maximum operating supply voltage (VDD max).
+    synonyms: ["Operating voltage", "Supply voltage", "VDD"]
+    required: true
+  - name: gpio_count
+    type: integer
+    unit: null
+    description: Maximum number of general-purpose I/O pins.
+    synonyms: ["I/O ports", "GPIO", "I/Os", "General-purpose I/Os"]
+    required: false
+  - name: package
+    type: string
+    unit: null
+    description: IC package type (e.g. LQFP64, QFN48).
+    synonyms: ["Package", "Packages", "Case"]
+    required: false
+  - name: operating_temp_max_c
+    type: number
+    unit: "°C"
+    description: Maximum ambient/junction operating temperature.
+    synonyms: ["Operating temperature", "Ambient temperature", "Temperature range"]
+    required: false

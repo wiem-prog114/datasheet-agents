@@ -1,0 +1,63 @@
+# PV inverter extraction schema (default profile).
+version: "1"
+fields:
+  - name: rated_ac_power
+    type: number
+    unit: W
+    description: Nominal / rated AC output power.
+    synonyms: ["Rated AC power", "Nominal AC power", "Nennleistung AC", "Puissance AC nominale"]
+    required: true
+  - name: max_ac_apparent_power
+    type: number
+    unit: VA
+    description: Maximum AC apparent power.
+    synonyms: ["Max. AC apparent power", "Max. Scheinleistung", "Puissance apparente max"]
+    required: false
+  - name: nominal_ac_voltage
+    type: number
+    unit: V
+    description: Nominal AC grid voltage.
+    synonyms: ["Nominal AC voltage", "Netzspannung", "Tension AC nominale"]
+    required: false
+  - name: max_dc_voltage
+    type: number
+    unit: V
+    description: Maximum DC input voltage.
+    synonyms: ["Max. DC input voltage", "Max. Eingangsspannung", "Tension DC max"]
+    required: true
+  - name: mppt_count
+    type: integer
+    unit: null
+    description: Number of independent MPP trackers.
+    synonyms: ["Number of MPPT", "MPP trackers", "Anzahl MPP-Tracker"]
+    required: false
+  - name: max_efficiency
+    type: number
+    unit: "%"
+    description: Maximum conversion efficiency.
+    synonyms: ["Max. efficiency", "Max. Wirkungsgrad", "Rendement max"]
+    required: true
+  - name: euro_efficiency
+    type: number
+    unit: "%"
+    description: European weighted efficiency.
+    synonyms: ["European efficiency", "Euro-eta", "Rendement européen"]
+    required: false
+  - name: phases
+    type: integer
+    unit: null
+    description: Number of AC grid phases (1 or 3).
+    synonyms: ["Phases", "Grid connection", "Einspeisephasen"]
+    required: false
+  - name: ip_rating
+    type: string
+    unit: null
+    description: Ingress protection rating, e.g. IP65.
+    synonyms: ["Protection degree", "Schutzart", "Indice de protection"]
+    required: false
+  - name: weight
+    type: number
+    unit: kg
+    description: Device weight.
+    synonyms: ["Weight", "Gewicht", "Poids"]
+    required: false

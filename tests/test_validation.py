@@ -8,7 +8,7 @@ import pytest
 
 from adapters.schema_loader import load_schema
 from adapters.validation_rules_loader import ValidationRulesError, load_validation_rules
-from agents.validation import ValidationAgent, ValidationRules
+from agents.validation import CSVCrosscheckRule, ValidationAgent, ValidationRules
 from domain.models import (
     NA,
     CleanedModel,
@@ -110,7 +110,12 @@ def test_verifies_valid_quotes_and_rejects_invalid_or_unsupported_to_na():
 
 def test_csv_power_crosscheck_with_unit_conversion_tolerance_and_none():
     schema = load_schema()
-    rules = ValidationRules(power_tolerance=0.05)
+    rules = ValidationRules(
+        power_tolerance=0.05,
+        csv_crosschecks=(
+            CSVCrosscheckRule(field="rated_ac_power", model_attr="ac_power_w", unit="W"),
+        ),
+    )
     pages = [PageContent(page=1, text="Primo GEN24 5.0\nAC power: 5.0 kW")]
 
     # 5.0 kW == 5000 W -> within tolerance, no warning
