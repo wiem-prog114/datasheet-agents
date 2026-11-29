@@ -49,3 +49,11 @@ next run retries from `last_good_status` (search is not redone) up to
 - Memory unit conversions follow the binary IEC/JEDEC convention: **1 MB = 1024 KB** (and **1 GB = 1024 MB**).
 
 ValidationAgent: documented by Person B (`agents/validation.py`).
+
+## Limites connues
+
+- **Testé sur STM32F407VG, 20 premières pages, avec gemini-3.5-flash-lite :**
+  - `gpio_count` et `flash_kb` sont retournés comme `NA`. La cause n'est pas encore confirmée (suspicion : colonnes non détectées comme en-têtes de modèle ou ambiguïté de sous-colonnes — plusieurs valeurs présentes dans la colonne `STM32F407Vx` pour Flash).
+  - Un essai précédent sur 5 pages a retourné `gpio_count = 140` (maximum famille), marqué `OK` par l'extraction — illustrant le risque de valeur famille non détectée sans avertissement explicite.
+- **Faux avertissement « different columns »** : persiste sur certaines phrases en prose comportant deux nombres séparés par « to » avec des unités (ex. « up to 192+4 Kbytes »). La correction du `_RANGE_RE` réduit les cas mais ne les élimine pas tous.
+- **Datasheets longs** : la sélection de pages (scoring local + découpage en chunks) n'est pas encore implémentée. Les datasheets de plus de ~15 pages sont envoyés intégralement au LLM, ce qui peut dépasser les limites pratiques de contexte et augmenter le coût.
