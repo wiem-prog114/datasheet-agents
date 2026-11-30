@@ -1,0 +1,10 @@
+﻿Fabricant;Modèle;Champ;Valeur;Unité;Fichier;Page
+Raspberry Pi;Pico;architecture;Dual-core Cortex M0+;;pico.pdf;4
+Raspberry Pi;Pico;max_clock_mhz;133;MHz;pico.pdf;4
+Raspberry Pi;Pico;flash_kb;2048;KB;pico.pdf;4
+Raspberry Pi;Pico;ram_kb;264;KB;pico.pdf;4
+Raspberry Pi;Pico;supply_voltage_min_v;1.8;V;pico.pdf;10
+Raspberry Pi;Pico;supply_voltage_max_v;5.5;V;pico.pdf;10
+Raspberry Pi;Pico;gpio_count;26;;pico.pdf;4
+Raspberry Pi;Pico;package;NA;;pico.pdf;
+Raspberry Pi;Pico;operating_temp_max_c;85;°C;pico.pdf;10
