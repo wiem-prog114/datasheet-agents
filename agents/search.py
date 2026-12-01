@@ -5,8 +5,7 @@ every search is cached). Ranking:
 - if an LLMProvider is injected, the LLM scores candidates (official domain, right
   model, latest revision, language); its JSON is validated with Pydantic and the
   validation error is fed back on retry;
-- otherwise, or if the LLM keeps failing, a deterministic heuristic ranks them.
-No LLM adapter exists yet (provider selection pending), so Phase 1 runs heuristic.
+- otherwise, or if ranking responses remain invalid, a deterministic heuristic ranks them.
 """
 
 from __future__ import annotations

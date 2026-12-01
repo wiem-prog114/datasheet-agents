@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from adapters.cached_search import CachedSearchProvider
 from adapters.csv_exporter import CsvExporter
 from adapters.csv_input import InputConfig, read_models
+from adapters.gemini_llm import GeminiLLMProvider, LLMConfigError
 from adapters.http_downloader import HttpDownloader
 from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
@@ -28,6 +29,7 @@ from config import DEFAULT_INPUT_CONFIG_PATH
 from config.settings import Settings
 from orchestrator.pipeline import AcquisitionPipeline, acquisition_rows
 from ports.downloader import Downloader
+from ports.llm import LLMProvider
 from ports.search import SearchProvider
 
 app = typer.Typer(add_completion=False, help="Datasheet acquisition pipeline (Person A).")
@@ -64,6 +66,23 @@ def build_downloader(kind: str, settings: Settings, samples_dir: Path) -> Downlo
     raise typer.BadParameter(f"unknown downloader {kind!r} (auto|mock|http)")
 
 
+def _build_llm(settings: Settings) -> LLMProvider:
+    try:
+        return GeminiLLMProvider.from_settings(settings)
+    except LLMConfigError:
+        raise typer.BadParameter(
+            "Gemini requires LLM_PROVIDER=gemini, LLM_MODEL, and LLM_API_KEY. "
+            "Use --no-llm for heuristic ranking.",
+            param_hint="--llm",
+        ) from None
+    except Exception:  # Do not expose SDK initialization errors, which may include secrets.
+        raise typer.BadParameter(
+            "Could not initialize the Gemini client. Check the google-genai installation "
+            "and Gemini settings, or use --no-llm for heuristic ranking.",
+            param_hint="--llm",
+        ) from None
+
+
 @app.command()
 def acquire(
     input_csv: Annotated[Path, typer.Option("--input", exists=True, dir_okay=False)],
@@ -76,6 +95,7 @@ def acquire(
     valid_until_max: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
     max_attempts: Annotated[int, typer.Option(min=1)] = 3,
     out: Annotated[Path | None, typer.Option(help="Acquisition CSV path")] = None,
+    llm: Annotated[bool, typer.Option("--llm/--no-llm", help="Rank with Gemini")] = False,
 ) -> None:
     """Clean -> search -> download, resumable. Re-running skips finished steps."""
     settings = _settings(data_dir)
@@ -86,12 +106,14 @@ def acquire(
             valid_until_max=date.fromisoformat(valid_until_max) if valid_until_max else None,
         )
     )
+    search = build_search(settings, samples_dir)
+    search_agent = SearchAgent(search, llm=_build_llm(settings) if llm else None)
     store = SQLiteJobStore(settings.db_path)
     try:
         pipeline = AcquisitionPipeline(
             store,
             cleaning,
-            SearchAgent(build_search(settings, samples_dir)),
+            search_agent,
             DownloadAgent(build_downloader(downloader, settings, samples_dir), settings.pdf_dir),
             max_attempts=max_attempts,
         )

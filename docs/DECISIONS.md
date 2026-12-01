@@ -72,7 +72,7 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     conversions are unchanged. If a power factor is later documented per model, the
     conversion can be added then. Shared ports/domain unchanged.
 
-## 2026-11-24 — Gemini LLMProvider adapter (shared)
+## 2026-11-24 â€” Gemini LLMProvider adapter (shared)
 
 23. **SDK: `google-genai==3.6.1`** (official). The adapter is the only module that
     imports it; ports/domain unchanged. `GeminiLLMProvider.from_settings(settings)`
@@ -83,7 +83,15 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     are atomic (tmp + replace). Corrupt entries are ignored and recomputed.
 25. **One retry loop.** SDK retries off (`HttpRetryOptions(attempts=1)`); the wrapper
     retries 408/429/500/502/503/504 and transport errors, `max_attempts=4`, backoff
-    2s·2^n capped at 60s. 401/403/404 or "API key" errors -> `LLMConfigError` (no
+    2sÂ·2^n capped at 60s. 401/403/404 or "API key" errors -> `LLMConfigError` (no
     retry); other 4xx and empty answers -> `LLMCallError`. Error text is truncated and
     the key is redacted.
 26. **Not wired into the CLI yet**: the acquisition CLI stays offline by default.
+
+## 2026-11-29 â€” Opt-in CLI ranking (Person A)
+
+27. **Gemini ranking is opt-in via `acquire --llm`.** The CLI injects Gemini into
+    `SearchAgent` only when requested. `--no-llm` is the default and constructs
+    no Gemini client. Once search succeeds, resume uses the stored ranking and
+    preserves its source and token count. Changing flags does not rerank jobs
+    that already completed search.
