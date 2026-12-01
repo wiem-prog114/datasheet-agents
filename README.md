@@ -21,6 +21,40 @@ $env:DISABLE_SQLALCHEMY_CEXT = "1"
 python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy SQLAlchemy==2.1.9
 ```
 
+## Search (mock | Tavily)
+
+`SEARCH_PROVIDER` selects the `SearchProvider` adapter:
+
+- `mock` (default): offline, matches sample PDFs in `tests/samples/`; used by
+  tests and the cached demo.
+- `tavily`: real web search through [Tavily](https://tavily.com) over plain HTTP
+  (no SDK). It requires `SEARCH_API_KEY`; a missing key fails before any job starts.
+
+Put the values in `.env` (never commit it), or set them in the shell:
+
+```powershell
+$env:SEARCH_PROVIDER = "tavily"
+$env:SEARCH_API_KEY = "tvly-..."
+python -m orchestrator search-check "Acme" "SunMax 5000"
+```
+
+`search-check` runs one real search with the same query wording as `SearchAgent`
+and prints rank, URL and title. It never prints the API key. For the full
+pipeline with real downloads (`--downloader auto` picks the HTTP downloader when
+the provider is not `mock`):
+
+```powershell
+$env:SEARCH_PROVIDER = "tavily"
+python -m orchestrator acquire --input tests/samples/models_sample.csv --limit 3 --data-dir data/real
+```
+
+- Requests use `search_depth=basic`, 8 results by default; the key travels only
+  in the `Authorization` header.
+- 401/403 fail immediately with a configuration error. 429, 5xx and timeouts are
+  retried (4 attempts, exponential backoff), then the job fails.
+- Every query is cached in `DATA_DIR/cache/search/` per provider, so re-runs
+  spend no search quota. The cache holds results only, never the key.
+
 ## LLM (Gemini)
 
 Acquisition uses heuristic ranking by default (`--no-llm`), even if Gemini is

@@ -1,6 +1,7 @@
 """Command-line entry point (Typer). Wires adapters into agents and the pipeline.
 
 python -m orchestrator acquire --input tests/samples/models_sample.csv --limit 3
+python -m orchestrator search-check "Acme" "SunMax 5000"
 python -m orchestrator status
 python -m orchestrator export --out data/acquisition.csv
 """
@@ -22,6 +23,7 @@ from adapters.http_downloader import HttpDownloader
 from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
 from adapters.sqlite_job_store import SQLiteJobStore
+from adapters.tavily_search import SearchCallError, SearchConfigError, TavilySearchProvider
 from agents.cleaning import CleaningAgent, CleaningConfig
 from agents.download import DownloadAgent
 from agents.search import SearchAgent
@@ -44,12 +46,19 @@ def _settings(data_dir: Path | None) -> Settings:
 
 
 def build_search(settings: Settings, samples_dir: Path) -> SearchProvider:
-    """SearchProvider selection. Only 'mock' exists until the real provider is chosen."""
+    """SearchProvider selection from SEARCH_PROVIDER (mock | tavily)."""
     if settings.search_provider == "mock":
         inner: SearchProvider = MockSearchProvider(samples_dir)
+    elif settings.search_provider == "tavily":
+        if not settings.search_api_key.get_secret_value().strip():
+            raise typer.BadParameter(
+                "SEARCH_PROVIDER=tavily requires SEARCH_API_KEY; set it in .env"
+            )
+        inner = TavilySearchProvider(api_key=settings.search_api_key)
     else:
         raise typer.BadParameter(
-            f"SEARCH_PROVIDER={settings.search_provider!r} is not implemented yet; use 'mock'"
+            f"SEARCH_PROVIDER={settings.search_provider!r} is not implemented; "
+            "use 'mock' or 'tavily'"
         )
     return CachedSearchProvider(
         inner, settings.cache_dir / "search", namespace=settings.search_provider
@@ -137,6 +146,40 @@ def acquire(
         typer.echo(f"acquisition CSV: {path}")
     finally:
         store.close()
+
+
+@app.command("search-check")
+def search_check(
+    manufacturer: Annotated[str, typer.Argument(help="Manufacturer name")],
+    model: Annotated[str, typer.Argument(help="Model/type")],
+    data_dir: Annotated[Path | None, typer.Option(help="Overrides DATA_DIR")] = None,
+    max_results: Annotated[int, typer.Option(min=1)] = 8,
+) -> None:
+    """Run one real search with SEARCH_PROVIDER and print the top results.
+
+    Uses the same cached provider as the acquisition pipeline. The API key is
+    read from the environment and never printed.
+    """
+    settings = _settings(data_dir)
+    query = f'{manufacturer} "{model}" datasheet pdf'  # same wording as SearchAgent
+    try:
+        provider = build_search(settings, DEFAULT_SAMPLES)
+        results = provider.search(query, max_results=max_results)
+    except SearchConfigError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+    except SearchCallError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+    typer.echo(f"provider: {settings.search_provider}")
+    typer.echo(f"query: {query}")
+    if not results:
+        typer.echo("no results")
+        return
+    for rank, candidate in enumerate(results, 1):
+        typer.echo(f"{rank}. {candidate.url}")
+        typer.echo(f"   {candidate.title or '(no title)'}")
 
 
 @app.command()
