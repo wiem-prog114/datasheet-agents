@@ -16,16 +16,16 @@ import typer
 from dotenv import load_dotenv
 
 from adapters.gemini_llm import GeminiLLMProvider, LLMCallError, LLMConfigError
-from adapters.ocr_tesseract import TesseractOCRProvider, parse_ocr_languages
-from adapters.pdf_reader import PDFReadError, PyMuPDFReader
-from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, load_profile
+from adapters.ocr_tesseract import parse_ocr_languages
+from adapters.pdf_reader import PDFReadError
+from adapters.profile_loader import DEFAULT_PROFILE, ProfileError
 from adapters.schema_loader import SchemaError
 from adapters.validation_rules_loader import ValidationRulesError
-from agents.extraction import DEFAULT_MAX_CHARS, DEFAULT_MAX_PAGES, ExtractionAgent
-from agents.validation import ValidationAgent
+from agents.extraction import DEFAULT_MAX_CHARS, DEFAULT_MAX_PAGES
 from config.settings import Settings
 from domain.models import CleanedModel, Severity, ValidationIssue
 from domain.naming import safe_token
+from orchestrator.understanding import build_understanding
 
 
 def main(
@@ -68,12 +68,16 @@ def main(
 
     try:
         settings = Settings.from_env()
-        schema, rules = load_profile(profile)
         llm = GeminiLLMProvider.from_settings(settings)
-        reader = PyMuPDFReader()
-        ocr_provider = TesseractOCRProvider()
-        ocr = ocr_provider if ocr_provider.is_available() else None
-        ocr_langs = parse_ocr_languages(ocr_lang)
+        understanding = build_understanding(
+            llm,
+            profile=profile,
+            ocr_languages=parse_ocr_languages(ocr_lang),
+            max_pages=max_pages,
+            max_chars=max_chars,
+        )
+        extractor = understanding.extractor
+        schema = understanding.schema
 
         cleaned = CleanedModel(
             model_id=f"{safe_token(mfr).lower()}__{safe_token(mdl).lower()}",
@@ -82,20 +86,9 @@ def main(
             ac_power_w=power_w,
             source_row=1,
         )
-        multi_value_fields = {name for name, r in rules.ranges.items() if r.allow_slash_values}
-        extractor = ExtractionAgent(
-            reader,
-            llm,
-            schema,
-            ocr=ocr,
-            ocr_languages=ocr_langs,
-            max_pages=max_pages,
-            max_chars=max_chars,
-            multi_value_fields=multi_value_fields,
-        )
         pages = extractor.prepare_pages(pdf_path)
         extraction = extractor.run(cleaned, pdf_path, pages=pages)
-        validation = ValidationAgent(schema, rules).run(extraction, cleaned, pages)
+        validation = understanding.validator.run(extraction, cleaned, pages)
     except (
         FileNotFoundError,
         PDFReadError,

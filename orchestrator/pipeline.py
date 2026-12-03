@@ -9,14 +9,27 @@ only, so one model's failure never stops the batch.
 
 from __future__ import annotations
 
+import time
+from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from agents.cleaning import CleaningAgent, CleaningOutput
 from agents.download import DownloadAgent
+from agents.extraction import ExtractionAgent
 from agents.search import SearchAgent
+from agents.validation import ValidationAgent
 from domain.jobs import JobStatus
-from domain.models import CleanedModel, DatasheetCandidate, JobState, ModelRecord
+from domain.models import (
+    NA,
+    CleanedModel,
+    DatasheetCandidate,
+    ExtractionResult,
+    JobState,
+    ModelRecord,
+    PageContent,
+)
 from ports.storage import Storage
 
 Step = Callable[[JobState, CleanedModel], None]
@@ -30,18 +43,26 @@ class AcquisitionPipeline:
         search: SearchAgent,
         download: DownloadAgent,
         *,
+        extractor: ExtractionAgent | None = None,
+        validator: ValidationAgent | None = None,
         max_attempts: int = 3,
     ) -> None:
         self.store = store
         self.cleaning = cleaning
         self.search_agent = search
         self.download_agent = download
+        self.extractor = extractor
+        self.validator = validator
         self.max_attempts = max_attempts
         self.steps: dict[JobStatus, tuple[str, Step]] = {}
+        self._pages_cache: dict[str, list[PageContent]] = {}
         # --- registration: pipeline order -----------------------------------
         self.register(JobStatus.PENDING, "search", self._search_step)
         self.register(JobStatus.SEARCHED, "download", self._download_step)
-        # Phase 2+: DOWNLOADED -> extraction, EXTRACTED -> validation (Person B).
+        if extractor is not None:
+            self.register(JobStatus.DOWNLOADED, "extraction", self._extraction_step)
+        if extractor is not None and validator is not None:
+            self.register(JobStatus.EXTRACTED, "validation", self._validation_step)
 
     def register(self, status: JobStatus, name: str, step: Step) -> None:
         self.steps[status] = (name, step)
@@ -145,8 +166,83 @@ class AcquisitionPipeline:
         }
         self.store.advance(job.model_id, JobStatus.DOWNLOADED, meta)
 
+    def _extraction_step(self, job: JobState, model: CleanedModel) -> None:
+        assert self.extractor is not None
+        pdf_path = self._pdf_path(job)
+        start = time.perf_counter()
+        pages = self._pages(pdf_path)
+        ocr_warnings = list(self.extractor.last_ocr_warnings)
+        result = self.extractor.run(model, pdf_path, pages=pages)
+        meta: dict[str, Any] = {
+            "extraction": result.model_dump(mode="json"),
+            "extraction_tokens_in": result.tokens_in,
+            "extraction_tokens_out": result.tokens_out,
+            "extraction_latency_s": round(time.perf_counter() - start, 4),
+            "pdf_pages_read": len(pages),
+            "ocr_warnings": ocr_warnings,
+            "page_selection_note": self.extractor.last_page_selection_note,
+        }
+        self.store.advance(job.model_id, JobStatus.EXTRACTED, meta)
+
+    def _validation_step(self, job: JobState, model: CleanedModel) -> None:
+        assert self.validator is not None
+        raw_extraction = job.data.get("extraction")
+        if not isinstance(raw_extraction, dict):
+            raise ValueError("extraction data is missing; cannot validate")
+        extraction = ExtractionResult.model_validate(raw_extraction)
+        pdf_path = self._pdf_path(job)
+        pages = self._pages(pdf_path)
+        start = time.perf_counter()
+        out = self.validator.run(extraction, model, pages)
+        latency = round(time.perf_counter() - start, 4)
+        issues = [issue.model_dump(mode="json") for issue in out.issues]
+        field_status: dict[str, str] = {}
+        for field, value in out.result.values.items():
+            field_issues = [issue for issue in out.issues if issue.field == field]
+            if any(issue.severity.value == "ERROR" for issue in field_issues):
+                field_status[field] = "ERROR"
+            elif any(issue.severity.value == "WARNING" for issue in field_issues):
+                field_status[field] = "WARNING"
+            elif value.value == NA:
+                field_status[field] = "NA"
+            else:
+                field_status[field] = "OK"
+        meta: dict[str, Any] = {
+            "validation": {
+                "values": {
+                    field: value.model_dump(mode="json")
+                    for field, value in out.result.values.items()
+                },
+                "issues": issues,
+                "field_status": field_status,
+                "latency_s": latency,
+                "error_count": sum(1 for issue in out.issues if issue.severity.value == "ERROR"),
+                "warning_count": sum(
+                    1 for issue in out.issues if issue.severity.value == "WARNING"
+                ),
+            },
+            "validation_latency_s": latency,
+        }
+        self.store.advance(job.model_id, JobStatus.VALIDATED, meta)
+
+    def _pdf_path(self, job: JobState) -> Path:
+        raw_path = job.data.get("pdf_path")
+        if not raw_path:
+            raise ValueError("no pdf_path recorded; download step did not complete")
+        return Path(raw_path)
+
+    def _pages(self, pdf_path: Path) -> list[PageContent]:
+        """Read + OCR a PDF once per process; shared family datasheets are reused."""
+        assert self.extractor is not None
+        key = str(pdf_path.resolve())
+        pages = self._pages_cache.get(key)
+        if pages is None:
+            pages = self.extractor.prepare_pages(pdf_path)
+            self._pages_cache[key] = pages
+        return pages
+
     def _seed_known_hashes(self) -> None:
-        for j in self.store.list_jobs([JobStatus.DOWNLOADED]):
+        for j in self.store.list_jobs():
             sha, path = j.data.get("sha256"), j.data.get("pdf_path")
             if sha and path:
                 self.download_agent.known_hashes.setdefault(sha, path)
@@ -199,4 +295,150 @@ def acquisition_rows(jobs: list[JobState]) -> list[dict[str, object]]:
             "last_error": j.last_error,
         }
         rows.append({k: values[k] for k in ACQUISITION_COLUMNS})
+    return rows
+
+
+RESULTS_COLUMNS = (
+    "model_id",
+    "field",
+    "value",
+    "unit",
+    "page",
+    "snippet",
+    "status",
+    "reason",
+    "source_file",
+)
+
+SUMMARY_COLUMNS = ("metric", "value")
+
+
+def _final_values(job: JobState) -> dict[str, dict[str, Any]]:
+    """Values after validation when present, otherwise raw extraction values."""
+    extraction = job.data.get("extraction")
+    if not isinstance(extraction, dict):
+        return {}
+    validation = job.data.get("validation")
+    if isinstance(validation, dict) and isinstance(validation.get("values"), dict):
+        return validation["values"]
+    values = extraction.get("values")
+    return values if isinstance(values, dict) else {}
+
+
+def _field_issues(job: JobState) -> dict[str, list[dict[str, Any]]]:
+    by_field: dict[str, list[dict[str, Any]]] = {}
+    validation = job.data.get("validation")
+    if not isinstance(validation, dict):
+        return by_field
+    for issue in validation.get("issues", []):
+        if isinstance(issue, dict) and issue.get("field") is not None:
+            by_field.setdefault(issue["field"], []).append(issue)
+    return by_field
+
+
+def result_rows(jobs: list[JobState]) -> list[dict[str, object]]:
+    """Long-format rows: one per model and schema field, with validation status."""
+    rows: list[dict[str, object]] = []
+    for job in jobs:
+        values = _final_values(job)
+        if not values:
+            continue
+        issues_by_field = _field_issues(job)
+        validation = job.data.get("validation")
+        stored_status = validation.get("field_status", {}) if isinstance(validation, dict) else {}
+        for field, value in values.items():
+            issues = issues_by_field.get(field, [])
+            status = stored_status.get(field)
+            if status is None:
+                severities = {issue.get("severity") for issue in issues}
+                if "ERROR" in severities:
+                    status = "ERROR"
+                elif "WARNING" in severities:
+                    status = "WARNING"
+                elif value.get("value") == NA:
+                    status = "NA"
+                else:
+                    status = "OK"
+            rows.append(
+                {
+                    "model_id": job.model_id,
+                    "field": field,
+                    "value": value.get("value"),
+                    "unit": value.get("unit"),
+                    "page": value.get("page"),
+                    "snippet": value.get("snippet"),
+                    "status": status,
+                    "reason": "; ".join(str(issue.get("reason", "")) for issue in issues),
+                    "source_file": value.get("source_file"),
+                }
+            )
+    return rows
+
+
+def summary_rows(jobs: list[JobState]) -> list[dict[str, object]]:
+    """Metric/value rows for the Excel summary sheet (deterministic order)."""
+    rows: list[dict[str, object]] = []
+
+    def add(metric: str, value: object) -> None:
+        rows.append({"metric": metric, "value": value})
+
+    status_counts = Counter(job.status.value for job in jobs)
+    add("total_models", len(jobs))
+    for status in JobStatus:
+        add(f"status.{status.value}", status_counts.get(status.value, 0))
+
+    extracted = [job for job in jobs if isinstance(job.data.get("extraction"), dict)]
+    add("models_extracted", len(extracted))
+    add("models_validated", sum(1 for job in jobs if job.status is JobStatus.VALIDATED))
+    add("models_not_found", status_counts.get(JobStatus.NOT_FOUND.value, 0))
+    add("models_failed", status_counts.get(JobStatus.FAILED.value, 0))
+    add("datasheets_with_file", sum(1 for job in jobs if job.data.get("pdf_path")))
+    add("shared_datasheets", sum(1 for job in jobs if job.data.get("duplicate_of")))
+
+    present: dict[str, int] = {}
+    for job in extracted:
+        for field, value in _final_values(job).items():
+            present.setdefault(field, 0)
+            if value.get("value") != NA:
+                present[field] += 1
+    for field, count in present.items():
+        add(f"field.{field}.present", count)
+        add(f"field.{field}.coverage", round(count / len(extracted), 3) if extracted else 0.0)
+
+    validation_errors = 0
+    validation_warnings = 0
+    for job in jobs:
+        validation = job.data.get("validation")
+        if not isinstance(validation, dict):
+            continue
+        validation_errors += int(validation.get("error_count", 0))
+        validation_warnings += int(validation.get("warning_count", 0))
+    add("validation.errors", validation_errors)
+    add("validation.warnings", validation_warnings)
+
+    add(
+        "tokens.extraction_in",
+        sum(int(job.data.get("extraction_tokens_in", 0)) for job in jobs),
+    )
+    add(
+        "tokens.extraction_out",
+        sum(int(job.data.get("extraction_tokens_out", 0)) for job in jobs),
+    )
+    add("tokens.search", sum(int(job.data.get("search_llm_tokens", 0)) for job in jobs))
+    add(
+        "latency.search_s",
+        round(sum(float(job.data.get("search_latency_s", 0)) for job in jobs), 3),
+    )
+    add(
+        "latency.download_s",
+        round(sum(float(job.data.get("download_latency_s", 0)) for job in jobs), 3),
+    )
+    add(
+        "latency.extraction_s",
+        round(sum(float(job.data.get("extraction_latency_s", 0)) for job in jobs), 3),
+    )
+    add(
+        "latency.validation_s",
+        round(sum(float(job.data.get("validation_latency_s", 0)) for job in jobs), 3),
+    )
     return rows

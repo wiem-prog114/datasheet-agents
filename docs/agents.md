@@ -26,10 +26,17 @@ network errors, magic-byte PDF check (HTML/captcha/login pages rejected), 50 MB 
 
 ## Job flow
 
-`PENDING --search--> SEARCHED --download--> DOWNLOADED` (Phase 1 stops here).
+`PENDING --search--> SEARCHED --download--> DOWNLOADED --extraction--> EXTRACTED
+--validation--> VALIDATED`.
+
+The `acquire` command stops at `DOWNLOADED`; `run` registers the extraction and
+validation steps and continues to `VALIDATED`. `run --no-llm` keeps the old
+acquisition-only behaviour and stops at `DOWNLOADED`.
 No candidate -> `NOT_FOUND`. Exception or all downloads failed -> `FAILED`; the
 next run retries from `last_good_status` up to `--max-attempts`. A download retry
-uses the persisted ranking and does not repeat search or ranking.
+uses the persisted ranking and does not repeat search or ranking. Extraction and
+validation metadata (values, issues, tokens, latency) is persisted in
+`JobState.data`, so resuming at `EXTRACTED` only reruns validation.
 
 ## Person B — understanding
 
