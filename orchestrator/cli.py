@@ -94,6 +94,9 @@ def acquire(
     valid_until_min: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
     valid_until_max: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
     max_attempts: Annotated[int, typer.Option(min=1)] = 3,
+    max_candidates: Annotated[
+        int, typer.Option(min=1, help="Maximum candidate URLs tried per download attempt")
+    ] = 6,
     out: Annotated[Path | None, typer.Option(help="Acquisition CSV path")] = None,
     llm: Annotated[bool, typer.Option("--llm/--no-llm", help="Rank with Gemini")] = False,
 ) -> None:
@@ -114,7 +117,11 @@ def acquire(
             store,
             cleaning,
             search_agent,
-            DownloadAgent(build_downloader(downloader, settings, samples_dir), settings.pdf_dir),
+            DownloadAgent(
+                build_downloader(downloader, settings, samples_dir),
+                settings.pdf_dir,
+                max_candidates=max_candidates,
+            ),
             max_attempts=max_attempts,
         )
         cleaned = pipeline.ingest(records, limit=limit)

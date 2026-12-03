@@ -52,7 +52,8 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     wired; other values fail fast with a clear message.
 17. **Search cache** = one JSON file per (provider, max_results, query) under
     `DATA_DIR/cache/search/`.
-18. **Download tries the top 3 candidates.** Expected failures are data, not exceptions.
+18. **Download tries the top 3 candidates** *(superseded by 28).* Expected failures
+    are data, not exceptions.
     A valid PDF already at the target path is reused (idempotent). Same sha256 as a file
     of another model -> the new copy is deleted and the job points to the first file.
 19. **Pipeline registry.** `AcquisitionPipeline.register(status, name, step)`; a job is
@@ -95,3 +96,18 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     no Gemini client. Once search succeeds, resume uses the stored ranking and
     preserves its source and token count. Changing flags does not rerank jobs
     that already completed search.
+
+## 2026-12-03 — Download candidate fallback (Person A)
+
+28. **Try up to six candidates per download attempt**, configurable with
+    `acquire --max-candidates` (minimum 1) or `DownloadAgent(max_candidates=...)`.
+    Stable-sort direct-PDF-looking URLs first: the parsed URL path ends in
+    `.pdf`, case-insensitive; query strings and fragments do not affect detection.
+    Preserve the existing search score order within each group, without mutating
+    persisted candidates. URL shape is only a hint; PDF content checks remain.
+29. **Resume and failure metadata are unchanged.** Every attempted candidate's
+    expected failure reason remains in `JobState.data["download_errors"]` for
+    that attempt, including when a later candidate succeeds. Retrying FAILED
+    jobs uses stored search candidates with the current candidate limit; no
+    search/ranking is repeated and finished downloads stay skipped. No ports,
+    domain contracts, or extraction/validation files changed.

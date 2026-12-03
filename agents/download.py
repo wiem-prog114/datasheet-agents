@@ -1,7 +1,7 @@
 """DownloadAgent (Person A) — NO LLM.
 
-Tries ranked candidates in order through the Downloader port (which owns
-politeness: per-domain delay, User-Agent, robots.txt, PDF check). This agent:
+Tries direct-PDF URLs first, preserving rank within each group, through the
+Downloader port (which owns politeness: delay, User-Agent, robots.txt, PDF check). This agent:
 - names the file ``Manufacturer_Model.pdf`` in the PDF folder,
 - skips the download when the file for this model already exists (idempotent),
 - de-duplicates shared datasheets by sha256 (keeps the first copy, points to it),
@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -47,8 +48,10 @@ class DownloadAgent:
         pdf_dir: Path,
         *,
         known_hashes: dict[str, str] | None = None,
-        max_candidates: int = 3,
+        max_candidates: int = 6,
     ) -> None:
+        if max_candidates < 1:
+            raise ValueError("max_candidates must be at least 1")
         self.downloader = downloader
         self.pdf_dir = Path(pdf_dir)
         self.known_hashes: dict[str, str] = dict(known_hashes or {})  # sha256 -> file path
@@ -68,7 +71,11 @@ class DownloadAgent:
             return done(result=reused, reused_existing=True)
 
         errors: list[str] = []
-        for cand in candidates[: self.max_candidates]:
+        # Stable sort: retain the search ranking within PDF and non-PDF groups.
+        ordered = sorted(
+            candidates, key=lambda c: not urlsplit(c.url).path.lower().endswith(".pdf")
+        )
+        for cand in ordered[: self.max_candidates]:
             res = self.downloader.download(cand.url, dest)
             if not res.ok:
                 errors.append(f"{cand.url}: {res.error}")
