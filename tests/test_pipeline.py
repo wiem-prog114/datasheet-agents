@@ -14,7 +14,7 @@ from adapters.sqlite_job_store import SQLiteJobStore
 from agents.cleaning import CleaningAgent
 from agents.download import DownloadAgent
 from agents.search import SearchAgent
-from domain import JobStatus
+from domain import DatasheetCandidate, JobStatus
 from orchestrator.cli import app
 from orchestrator.pipeline import AcquisitionPipeline, acquisition_rows
 
@@ -226,6 +226,53 @@ def _saved_jobs(tmp_path):
         return store.list_jobs()
     finally:
         store.close()
+
+
+def test_cli_candidate_limit_and_resume(cli_args, tmp_path, monkeypatch, samples_dir):
+    urls = [
+        *(f"mock://samples/missing-{i}.pdf" for i in range(4)),
+        "mock://samples/Acme_SunMax-5000.pdf",
+    ]
+    search = Mock()
+    search.search.return_value = [
+        DatasheetCandidate(url=url, title="Acme SunMax 5000 datasheet") for url in urls
+    ]
+    dl = Mock(wraps=MockDownloader(samples_dir))
+    monkeypatch.setattr("orchestrator.cli.build_search", lambda *args: search)
+    monkeypatch.setattr("orchestrator.cli.build_downloader", lambda *args: dl)
+    args = cli_args + ["--limit", "1"]
+
+    first = CliRunner().invoke(app, args + ["--max-candidates", "2"])
+    assert first.exit_code == 0, first.output
+    [failed] = _saved_jobs(tmp_path)
+    assert failed.status is JobStatus.FAILED
+    assert failed.last_good_status is JobStatus.SEARCHED
+    assert dl.download.call_count == 2
+    assert failed.data["download_errors"] == [f"{url}: HTTP 404: not found" for url in urls[:2]]
+    search.search.assert_called_once()
+
+    dl.reset_mock()
+    resumed = CliRunner().invoke(app, args)  # default six, stored search candidates
+    assert resumed.exit_code == 0, resumed.output
+    [downloaded] = _saved_jobs(tmp_path)
+    assert downloaded.status is JobStatus.DOWNLOADED
+    assert [call.args[0] for call in dl.download.call_args_list] == urls
+    assert downloaded.data["download_errors"] == [f"{url}: HTTP 404: not found" for url in urls[:4]]
+    assert downloaded.data["candidates"] == failed.data["candidates"]
+    search.search.assert_called_once()
+
+    dl.reset_mock()
+    again = CliRunner().invoke(app, args + ["--max-candidates", "2"])
+    assert again.exit_code == 0, again.output
+    dl.download.assert_not_called()
+    search.search.assert_called_once()
+    assert _saved_jobs(tmp_path) == [downloaded]
+
+
+def test_cli_rejects_zero_max_candidates(cli_args):
+    res = CliRunner().invoke(app, cli_args + ["--max-candidates", "0"])
+    assert res.exit_code == 2
+    assert "--max-candidates" in res.output
 
 
 def test_cli_gemini_retry_and_resume(cli_args, tmp_path, monkeypatch, fake_gemini):

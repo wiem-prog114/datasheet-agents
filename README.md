@@ -66,6 +66,14 @@ Re-running `acquire` is safe: finished steps are skipped, FAILED jobs resume fro
 their last good step (up to `--max-attempts`). Options: `--valid-until-min/max`,
 `--downloader auto|mock|http`, `--input-config` (CSV layout).
 
+Downloads try up to **6 candidates per model per attempt** by default; override
+with `acquire --max-candidates 2` (minimum 1). Direct-PDF-looking URLs are tried
+first (URL path ends in `.pdf`, case-insensitive, ignoring query/fragment), with
+the existing ranking preserved inside each group. This is only a URL hint: the
+downloader still checks the file is a real PDF. Per-candidate failure reasons
+remain in job data (`download_errors`). Failed jobs resume using stored search
+candidates and the current limit; completed downloads are skipped.
+
 ## Status
 
 Phase 0: ports, domain, schema loader, job store, mocks.

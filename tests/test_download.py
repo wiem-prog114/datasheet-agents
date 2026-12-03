@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from adapters.http_downloader import HttpDownloader
 from adapters.mock_downloader import MockDownloader
 from agents.download import DownloadAgent
-from domain import CleanedModel, DatasheetCandidate
+from domain import CleanedModel, DatasheetCandidate, DownloadResult
 from ports import Downloader
 
 PDF = b"%PDF-1.4\n% test\n%%EOF\n"
@@ -40,6 +41,53 @@ def test_all_candidates_fail(samples_dir, tmp_path):
     out = agent.run(_model(), [_c("mock://samples/x.pdf"), _c("mock://samples/y.pdf"), _c("z")])
     assert not out.ok and len(out.errors) == 2
     assert not agent.run(_model(), []).ok
+
+
+def test_pdf_urls_first_with_stable_ranking(tmp_path):
+    urls = [
+        "https://acme.test/product",
+        "https://acme.test/first.PDF?download=1#page=2",
+        "https://acme.test/download?file=sheet.pdf",
+        "https://acme.test/second.pdf",
+        "https://acme.test/not.pdf.html",
+        "https://acme.test/third.pdf",
+    ]
+    candidates = [DatasheetCandidate(url=url, score=1 - i / 10) for i, url in enumerate(urls)]
+    dl = Mock()
+    dl.download.side_effect = lambda url, dest: DownloadResult(
+        url=url, ok=False, error="mock failure"
+    )
+    out = DownloadAgent(dl, tmp_path).run(_model(), candidates)
+    expected = [urls[i] for i in (1, 3, 5, 0, 2, 4)]
+    assert [call.args[0] for call in dl.download.call_args_list] == expected
+    assert out.errors == [f"{url}: mock failure" for url in expected]
+    assert [c.url for c in candidates] == urls  # persisted ranking is not mutated
+
+
+@pytest.mark.parametrize("success_position", [4, 5, 6])
+def test_default_reaches_later_candidates(samples_dir, tmp_path, success_position):
+    dl = Mock(wraps=MockDownloader(samples_dir))
+    urls = [f"mock://samples/missing-{i}.pdf" for i in range(success_position - 1)] + [
+        "mock://samples/Acme_SunMax-5000.pdf"
+    ]
+    out = DownloadAgent(dl, tmp_path).run(_model(), [_c(url) for url in urls])
+    assert out.ok
+    assert [call.args[0] for call in dl.download.call_args_list] == urls
+    assert len(out.errors) == success_position - 1
+
+
+def test_default_stops_after_six_candidates(samples_dir, tmp_path):
+    dl = Mock(wraps=MockDownloader(samples_dir))
+    urls = [f"mock://samples/missing-{i}.pdf" for i in range(6)]
+    urls.append("mock://samples/Acme_SunMax-5000.pdf")
+    out = DownloadAgent(dl, tmp_path).run(_model(), [_c(url) for url in urls])
+    assert not out.ok and dl.download.call_count == 6
+    assert len(out.errors) == 6
+
+
+def test_max_candidates_must_be_positive(samples_dir, tmp_path):
+    with pytest.raises(ValueError, match="at least 1"):
+        DownloadAgent(MockDownloader(samples_dir), tmp_path, max_candidates=0)
 
 
 def test_existing_file_is_not_downloaded_again(samples_dir, tmp_path):
