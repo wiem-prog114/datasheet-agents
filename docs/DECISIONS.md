@@ -111,3 +111,28 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     jobs uses stored search candidates with the current candidate limit; no
     search/ranking is repeated and finished downloads stay skipped. No ports,
     domain contracts, or extraction/validation files changed.
+## 2026-12-01 — Tavily SearchProvider (Person A)
+
+30. **Tavily behind `SearchProvider`.** Real web search lives in
+    `adapters/tavily_search.py` and uses plain `httpx` (no new SDK).
+    `POST https://api.tavily.com/search`, key in the `Authorization: Bearer`
+    header, `search_depth="basic"`, `max_results` default 8. Hits map to
+    `DatasheetCandidate(url, title, snippet=content, domain=hostname)` with
+    `score=None`; ranking stays in `SearchAgent`. Swapping provider means changing
+    `build_search()` and `.env`, no agent change.
+31. **Why Tavily.** Free tier without a credit card, one JSON endpoint, no client
+    SDK to pin, and snippets are usually enough to rank datasheet URLs. Credit
+    limits, reset date and rate limits change over time, so they are not
+    hardcoded: check the Tavily dashboard. `basic` depth keeps the per-search
+    credit cost at the minimum.
+32. **Quota protection and errors.** `CachedSearchProvider` still wraps every
+    provider (namespace = provider name), so a repeated query costs no credit.
+    Only 429/5xx/timeouts are retried: 4 attempts, exponential backoff
+    (2s·2ⁿ capped at 30s, request timeout 30s). 401/403 raise
+    `SearchConfigError` immediately; other 4xx and malformed answers raise
+    `SearchCallError` without retry. The key is never logged or cached and is
+    redacted from all error text. Tests use `httpx.MockTransport` only.
+33. **`search-check` command.** `python -m orchestrator search-check
+    "<manufacturer>" "<model>"` builds the same query as `SearchAgent`, goes
+    through the shared cache, and prints rank, URL and title only. It is the
+    manual smoke test for a real key; it never prints the key.
