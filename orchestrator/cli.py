@@ -31,6 +31,7 @@ from adapters.tavily_search import SearchCallError, SearchConfigError, TavilySea
 from adapters.validation_rules_loader import ValidationRulesError
 from agents.cleaning import CleaningAgent, CleaningConfig
 from agents.download import DownloadAgent
+from agents.report import ReportAgent
 from agents.search import SearchAgent
 from config import DEFAULT_INPUT_CONFIG_PATH
 from config.settings import Settings
@@ -42,6 +43,7 @@ from orchestrator.pipeline import (
     result_rows,
     summary_rows,
 )
+from orchestrator.report import markdown, summary
 from orchestrator.understanding import build_understanding
 from ports.downloader import Downloader
 from ports.llm import LLMProvider
@@ -280,6 +282,24 @@ def run(
         typer.echo(f"results Excel: {excel_path}")
     finally:
         store.close()
+
+
+@app.command()
+def report(data_dir: Annotated[Path, typer.Option(envvar="DATA_DIR")] = Path("data")) -> None:
+    """Write report.md from the existing job store, offline."""
+    db = data_dir / "jobs.sqlite"
+    if not db.is_file():
+        raise typer.BadParameter(f"Job store not found: {db}", param_hint="--data-dir")
+    store = SQLiteJobStore(db, read_only=True)
+    try:
+        result = ReportAgent().run(store.list_jobs())
+    finally:
+        store.close()
+    path = data_dir / "report.md"
+    path.write_text(markdown(result), encoding="utf-8")
+    typer.echo(summary(result))
+    typer.echo(", ".join(f"{s.value}: {n}" for s, n in result.status_counts.items()))
+    typer.echo(f"Report: {path}")
 
 
 @app.command()

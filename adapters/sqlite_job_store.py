@@ -56,7 +56,11 @@ def _to_state(row: _JobRow) -> JobState:
 class SQLiteJobStore:
     """Job store backed by one SQLite file (or ``:memory:``)."""
 
-    def __init__(self, db_path: Path | str) -> None:
+    def __init__(self, db_path: Path | str, *, read_only: bool = False) -> None:
+        if read_only:
+            uri = Path(db_path).resolve().as_uri()
+            self._engine = create_engine(f"sqlite:///{uri}?mode=ro&uri=true")
+            return
         if str(db_path) != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._engine = create_engine(f"sqlite:///{db_path}")

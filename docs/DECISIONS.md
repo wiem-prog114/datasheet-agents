@@ -173,3 +173,19 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
 40. **Tests are fully offline** (`tests/test_full_chain.py`): fake search,
     downloader, PDF reader and LLM cover full-chain success, mid-chain failure
     isolation, resume after failure, family PDF sharing and `--no-llm`.
+
+## 2026-12-05 — Offline report (Person A)
+
+41. **Report the stored snapshot.** `report` opens an existing `jobs.sqlite`
+    read-only. All jobs count toward success and coverage; fields are discovered
+    from saved values, so a field absent everywhere cannot be reported. An empty
+    batch has 0% success.
+42. **Extraction/validation handoff for reporting.** In `JobState.data`, use
+    `extraction` (serialized `ExtractionResult`) and `validation` (serialized
+    `ValidationOutput`) when available. Validated values supersede extracted
+    values. Count distinct model/field pairs per severity, list every reason,
+    and list model-level issues without counting them as flagged field values.
+43. **Recorded usage only.** Add search ranking tokens to extraction input and
+    output tokens once. Average each `*_latency_s` over jobs that recorded it
+    (including zero); use extraction's nested `latency_s` if no flat extraction
+    timing exists. Overwritten retry measurements are not recoverable.
