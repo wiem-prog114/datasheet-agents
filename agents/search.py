@@ -6,6 +6,8 @@ every search is cached). Ranking:
   model, latest revision, language); its JSON is validated with Pydantic and the
   validation error is fed back on retry;
 - otherwise, or if ranking responses remain invalid, a deterministic heuristic ranks them.
+  When official/aggregator rules are injected, an official manufacturer domain gets
+  +0.5 and a known aggregator -0.5.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agents.sources import SourceRules, host_of
 from domain.models import CleanedModel, DatasheetCandidate
 from domain.naming import compact
 from ports.llm import LLMProvider
@@ -54,7 +57,9 @@ def domain_of(url: str) -> str:
     return (urlparse(url).hostname or "").lower().removeprefix("www.")
 
 
-def heuristic_score(model: CleanedModel, cand: DatasheetCandidate) -> tuple[float, str]:
+def heuristic_score(
+    model: CleanedModel, cand: DatasheetCandidate, sources: SourceRules | None = None
+) -> tuple[float, str]:
     """Deterministic 0..1 score with a human-readable reason."""
     url = cand.url.lower()
     text = compact(f"{cand.url} {cand.title}")
@@ -66,6 +71,14 @@ def heuristic_score(model: CleanedModel, cand: DatasheetCandidate) -> tuple[floa
     if compact(model.manufacturer) in compact(domain):
         score += 0.25
         reasons.append("manufacturer domain")
+    if sources is not None:
+        host = host_of(cand.url) or domain
+        if sources.is_official(model.manufacturer, host):
+            score += 0.5
+            reasons.append("official manufacturer domain")
+        elif sources.is_aggregator(host):
+            score -= 0.5
+            reasons.append("aggregator site")
     if url.split("?")[0].endswith(".pdf"):
         score += 0.15
         reasons.append("pdf link")
@@ -90,12 +103,14 @@ class SearchAgent:
         max_results: int = 8,
         min_score: float = 0.0,
         llm_retries: int = 2,
+        sources: SourceRules | None = None,
     ) -> None:
         self.search = search
         self.llm = llm
         self.max_results = max_results
         self.min_score = min_score
         self.llm_retries = llm_retries
+        self.sources = sources
 
     def run(self, model: CleanedModel) -> SearchOutput:
         start = time.perf_counter()
@@ -113,7 +128,7 @@ class SearchAgent:
         if scored is None:
             scored = []
             for c in uniq:
-                s, why = heuristic_score(model, c)
+                s, why = heuristic_score(model, c, self.sources)
                 scored.append(
                     c.model_copy(
                         update={"score": s, "reason": why, "domain": c.domain or domain_of(c.url)}

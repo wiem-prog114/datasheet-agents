@@ -100,13 +100,35 @@ Re-running `acquire` is safe: finished steps are skipped, FAILED jobs resume fro
 their last good step (up to `--max-attempts`). Options: `--valid-until-min/max`,
 `--downloader auto|mock|http`, `--input-config` (CSV layout).
 
-Downloads try up to **6 candidates per model per attempt** by default; override
-with `acquire --max-candidates 2` (minimum 1). Direct-PDF-looking URLs are tried
-first (URL path ends in `.pdf`, case-insensitive, ignoring query/fragment), with
-the existing ranking preserved inside each group. This is only a URL hint: the
-downloader still checks the file is a real PDF. Per-candidate failure reasons
-remain in job data (`download_errors`). Failed jobs resume using stored search
-candidates and the current limit; completed downloads are skipped.
+Downloads try up to **6 candidates per model per attempt** by default in both
+`acquire` and `run`; override with `--max-candidates 2` (minimum 1). Direct-PDF-looking
+URLs are tried first (URL path ends in `.pdf`, case-insensitive, ignoring
+query/fragment), with the existing ranking preserved inside each group. This is
+only a URL hint: the downloader still checks the file is a real PDF. Per-candidate
+failure reasons remain in job data (`download_errors`). Failed jobs resume using
+stored search candidates and the current limit; completed downloads are skipped.
+
+## Official sources and download order
+
+`config/sources.yaml` (override the path with `SOURCES_PATH`) lists the official
+domains of known manufacturers and the datasheet aggregators. Manufacturer keys
+use the same normalization as the cleaning step, and `aliases` map CSV spellings
+(`ST`, `TI`, `Microchip Technology`, ...). A host matches a domain when it is equal
+or a subdomain (`www.st.com`); an entry without a dot (`alldatasheet`) matches that
+name under every TLD. If the file is missing, ranking and download order keep the
+previous behaviour; an invalid file stops the command with a clear error.
+
+- Search heuristic: an official domain adds **+0.5**, a known aggregator subtracts
+  **-0.5**; all other signals are unchanged. This is why `st.com` and `ti.com` now
+  win even though "STMicroelectronics" / "Texas Instruments" is not in the domain.
+- Download order groups candidates as official+direct PDF, direct PDF, then the
+  rest; aggregators always come last. Search score order is preserved inside each
+  group, and the persisted candidates are not mutated.
+- Per-host circuit breaker: after robots.txt, HTTP 403/429 or a non-PDF answer on
+  a real HTTP host, the remaining candidates on that host are skipped for this
+  attempt (with a note in `download_errors`), freeing the candidate budget for
+  other hosts. It is reset on the next attempt.
+
 ## Full chain demo (CSV -> validated results)
 
 `run` chains cleaning, search, download, extraction with the selected product

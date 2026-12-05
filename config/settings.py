@@ -12,6 +12,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from config import DEFAULT_SOURCES_PATH
+
 
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -23,6 +25,9 @@ class Settings(BaseModel):
     search_api_key: SecretStr = SecretStr("")
     data_dir: Path = Path("data")
     request_delay_seconds: float = Field(default=2.0, ge=0)
+    sources_path: Path = Field(
+        default=DEFAULT_SOURCES_PATH, description="Official domains / aggregator lists"
+    )
 
     @property
     def pdf_dir(self) -> Path:
@@ -48,6 +53,7 @@ class Settings(BaseModel):
             "search_api_key": "SEARCH_API_KEY",
             "data_dir": "DATA_DIR",
             "request_delay_seconds": "REQUEST_DELAY_SECONDS",
+            "sources_path": "SOURCES_PATH",
         }
         values = {field: env[var] for field, var in keys.items() if env.get(var)}
         return cls.model_validate(values)

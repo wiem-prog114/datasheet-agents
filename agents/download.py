@@ -1,11 +1,14 @@
 """DownloadAgent (Person A) — NO LLM.
 
-Tries direct-PDF URLs first, preserving rank within each group, through the
-Downloader port (which owns politeness: delay, User-Agent, robots.txt, PDF check). This agent:
+Candidate order is a stable grouping: official domain AND direct PDF first, then
+direct PDF, then the rest, with aggregators always last; the search ranking is
+preserved inside each group. Downloads go through the Downloader port (which owns
+politeness: delay, User-Agent, robots.txt, PDF check). This agent:
 - names the file ``Manufacturer_Model.pdf`` in the PDF folder,
 - skips the download when the file for this model already exists (idempotent),
 - de-duplicates shared datasheets by sha256 (keeps the first copy, points to it),
-- records URL, date, hash and every failed attempt.
+- records URL, date, hash and every failed attempt,
+- stops trying one host for this attempt after robots.txt / 403 / 429 / not-a-PDF.
 """
 
 from __future__ import annotations
@@ -17,9 +20,14 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agents.sources import SourceRules, host_of
 from domain.models import CleanedModel, DatasheetCandidate, DownloadResult
 from domain.naming import datasheet_filename, looks_like_pdf
 from ports.downloader import Downloader
+
+# Host-level failures: another URL on the same host is very unlikely to work in
+# the same attempt, so skip it and spend the candidate budget on other hosts.
+_CIRCUIT_BREAKERS = ("robots", "http 403", "http 429", "not a pdf")
 
 
 class DownloadOutput(BaseModel):
@@ -49,6 +57,7 @@ class DownloadAgent:
         *,
         known_hashes: dict[str, str] | None = None,
         max_candidates: int = 6,
+        sources: SourceRules | None = None,
     ) -> None:
         if max_candidates < 1:
             raise ValueError("max_candidates must be at least 1")
@@ -56,6 +65,7 @@ class DownloadAgent:
         self.pdf_dir = Path(pdf_dir)
         self.known_hashes: dict[str, str] = dict(known_hashes or {})  # sha256 -> file path
         self.max_candidates = max_candidates
+        self.sources = sources
 
     def run(self, model: CleanedModel, candidates: list[DatasheetCandidate]) -> DownloadOutput:
         start = time.perf_counter()
@@ -71,14 +81,26 @@ class DownloadAgent:
             return done(result=reused, reused_existing=True)
 
         errors: list[str] = []
-        # Stable sort: retain the search ranking within PDF and non-PDF groups.
-        ordered = sorted(
-            candidates, key=lambda c: not urlsplit(c.url).path.lower().endswith(".pdf")
-        )
-        for cand in ordered[: self.max_candidates]:
+        ordered = sorted(candidates, key=lambda c: self._order_key(model, c))
+        blocked: dict[str, str] = {}  # host -> reason it failed during this attempt
+        attempts = 0
+        for cand in ordered:
+            host = self._http_host(cand.url)
+            if host and host in blocked:
+                errors.append(
+                    f"{cand.url}: skipped, host {host} already failed in this attempt "
+                    f"({blocked[host]})"
+                )
+                continue
+            if attempts >= self.max_candidates:
+                break
+            attempts += 1
             res = self.downloader.download(cand.url, dest)
             if not res.ok:
-                errors.append(f"{cand.url}: {res.error}")
+                error = res.error or "unknown error"
+                errors.append(f"{cand.url}: {error}")
+                if host and self._breaks_circuit(error):
+                    blocked[host] = error
                 continue
             res = res.model_copy(update={"model_ids": (model.model_id,)})
             existing = self.known_hashes.get(res.sha256 or "")
@@ -92,6 +114,32 @@ class DownloadAgent:
         if not candidates:
             errors.append("no candidates to download")
         return done(result=None, errors=errors)
+
+    def _order_key(self, model: CleanedModel, cand: DatasheetCandidate) -> tuple[int, int]:
+        """Stable grouping: official+PDF, PDF, rest; aggregators always last."""
+        is_pdf = urlsplit(cand.url).path.lower().endswith(".pdf")
+        host = host_of(cand.url) or cand.domain
+        if self.sources is not None:
+            if self.sources.is_aggregator(host):
+                return (3, 0)
+            if self.sources.is_official(model.manufacturer, host) and is_pdf:
+                return (0, 0)
+        if is_pdf:
+            return (1, 0)
+        return (2, 0)
+
+    @staticmethod
+    def _http_host(url: str) -> str:
+        """Only real HTTP hosts get a circuit breaker (mock:// has no host limits)."""
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https"):
+            return ""
+        return (parsed.hostname or "").lower()
+
+    @staticmethod
+    def _breaks_circuit(error: str) -> bool:
+        text = (error or "").lower()
+        return any(marker in text for marker in _CIRCUIT_BREAKERS)
 
     def _reuse_existing(
         self, model: CleanedModel, dest: Path, candidates: list[DatasheetCandidate]

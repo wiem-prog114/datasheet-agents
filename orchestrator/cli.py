@@ -26,6 +26,7 @@ from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
 from adapters.profile_loader import DEFAULT_PROFILE, ProfileError
 from adapters.schema_loader import SchemaError
+from adapters.sources_loader import SourcesError, load_sources
 from adapters.sqlite_job_store import SQLiteJobStore
 from adapters.tavily_search import SearchCallError, SearchConfigError, TavilySearchProvider
 from adapters.validation_rules_loader import ValidationRulesError
@@ -33,6 +34,7 @@ from agents.cleaning import CleaningAgent, CleaningConfig
 from agents.download import DownloadAgent
 from agents.report import ReportAgent
 from agents.search import SearchAgent
+from agents.sources import SourceRules
 from config import DEFAULT_INPUT_CONFIG_PATH
 from config.settings import Settings
 from orchestrator.pipeline import (
@@ -58,6 +60,15 @@ def _settings(data_dir: Path | None) -> Settings:
     load_dotenv(override=False)  # values go to os.environ only; never printed
     s = Settings.from_env()
     return s.model_copy(update={"data_dir": data_dir}) if data_dir else s
+
+
+def _load_sources(settings: Settings) -> SourceRules | None:
+    """Read official/aggregator domains; a missing file keeps the old behaviour."""
+    try:
+        return load_sources(settings.sources_path)
+    except SourcesError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=2) from None
 
 
 def build_search(settings: Settings, samples_dir: Path) -> SearchProvider:
@@ -126,6 +137,7 @@ def acquire(
 ) -> None:
     """Clean -> search -> download, resumable. Re-running skips finished steps."""
     settings = _settings(data_dir)
+    sources = _load_sources(settings)
     records = read_models(input_csv, InputConfig.load(input_config))
     cleaning = CleaningAgent(
         CleaningConfig(
@@ -134,7 +146,7 @@ def acquire(
         )
     )
     search = build_search(settings, samples_dir)
-    search_agent = SearchAgent(search, llm=_build_llm(settings) if llm else None)
+    search_agent = SearchAgent(search, llm=_build_llm(settings) if llm else None, sources=sources)
     store = SQLiteJobStore(settings.db_path)
     try:
         pipeline = AcquisitionPipeline(
@@ -145,6 +157,7 @@ def acquire(
                 build_downloader(downloader, settings, samples_dir),
                 settings.pdf_dir,
                 max_candidates=max_candidates,
+                sources=sources,
             ),
             max_attempts=max_attempts,
         )
@@ -211,13 +224,16 @@ def run(
     valid_until_min: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
     valid_until_max: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
     max_attempts: Annotated[int, typer.Option(min=1)] = 3,
-    max_candidates: Annotated[int, typer.Option(min=1, help="Downloads to try per model")] = 3,
+    max_candidates: Annotated[
+        int, typer.Option(min=1, help="Maximum candidate URLs tried per download attempt")
+    ] = 6,
     llm: Annotated[
         bool, typer.Option("--llm/--no-llm", help="Extract and validate with Gemini")
     ] = True,
 ) -> None:
     """Full chain: clean -> search -> download -> extract -> validate, resumable."""
     settings = _settings(data_dir)
+    sources = _load_sources(settings)
     records = read_models(input_csv, InputConfig.load(input_config))
     cleaning = CleaningAgent(
         CleaningConfig(
@@ -225,11 +241,12 @@ def run(
             valid_until_max=date.fromisoformat(valid_until_max) if valid_until_max else None,
         )
     )
-    search_agent = SearchAgent(build_search(settings, samples_dir))
+    search_agent = SearchAgent(build_search(settings, samples_dir), sources=sources)
     download_agent = DownloadAgent(
         build_downloader(downloader, settings, samples_dir),
         settings.pdf_dir,
         max_candidates=max_candidates,
+        sources=sources,
     )
 
     extractor = validator = None

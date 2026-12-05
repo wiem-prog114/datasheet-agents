@@ -189,3 +189,37 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     output tokens once. Average each `*_latency_s` over jobs that recorded it
     (including zero); use extraction's nested `latency_s` if no flat extraction
     timing exists. Overwritten retry measurements are not recoverable.
+
+## 2026-12-05 — Official-source ranking and domain fallback (Person A)
+
+44. **`config/sources.yaml` + `adapters/sources_loader.py`.** The file lists
+    `official_domains` (manufacturer -> domains), optional `aliases` (CSV spelling
+    -> manufacturer key) and `aggregator_domains`. Manufacturer keys and aliases
+    use the CleaningAgent's `slug()` normalization. A host matches a domain when
+    equal or a subdomain. An entry without a dot (`alldatasheet`) is a base name
+    matching every TLD, which keeps "all TLDs" short without hardcoding a finite
+    list. The loader rejects invalid YAML, non-mapping sections, non-list domain
+    values, schemes/ports/paths, unknown alias targets and unknown top-level keys,
+    always naming the file and the offending key. `Settings.sources_path` (env
+    `SOURCES_PATH`) defaults to `config/sources.yaml`. A missing file returns
+    `None` and keeps the previous behaviour; an invalid file stops the CLI with
+    exit code 2 before any job starts. Agents receive the parsed `SourceRules`
+    object (plain data), never the path or the file handle.
+45. **Heuristic ranking.** With rules injected, `SearchAgent` adds +0.5 for an
+    official manufacturer domain and subtracts 0.5 for an aggregator; every other
+    term and the 0..1 clamp are unchanged. This fixes `st.com` (STMicroelectronics)
+    and `ti.com` (Texas Instruments), where the old "manufacturer name in domain"
+    bonus never fired. LLM ranking is unchanged.
+46. **Download ordering.** Candidates are stably grouped: official + direct PDF
+    first, direct PDF, then the rest; aggregators always last. The stored search
+    score order is preserved inside a group and the persisted candidate list is
+    not modified. Official non-PDF links stay in the "rest" group, as specified.
+47. **Per-host circuit breaker.** Within one `DownloadAgent.run`, after a failure
+    caused by robots.txt, HTTP 403, HTTP 429 or a non-PDF payload, the other
+    candidates on that host are skipped with an explanatory note appended to
+    `download_errors`; skipped URLs do not consume `max_candidates`. The breaker
+    only applies to real `http(s)` hosts: all `mock://samples/...` URLs share one
+    fake host and must still fall through in tests and the offline demo. It resets
+    on every run, so resume/retry behaviour is unchanged.
+48. **Default `--max-candidates` is 6 for `run` too** (it was 3); `acquire` already
+    defaulted to 6. The limit counts real download attempts, not host-skips.
