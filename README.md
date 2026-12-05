@@ -137,6 +137,19 @@ Family datasheets are downloaded once and extracted separately for every model
 that shares the same PDF. Re-running `run` resumes failed jobs from their last
 good step without repeating finished search/download/extraction work.
 
+## Offline quality report
+
+```powershell
+python -m orchestrator report --data-dir data/demo
+```
+
+Reads `data/demo/jobs.sqlite` in read-only mode, writes `data/demo/report.md`,
+and prints a short batch summary. No credentials, PDFs, or network access are
+needed. Success and field coverage use **all jobs** as the denominator. The
+report lists failed and not-found models with their reasons, flagged values,
+recorded tokens, and average and total latency per measured step. An
+acquisition-only run has no extraction fields or validation issues to report.
+
 ## Status
 
 Phase 0: ports, domain, schema loader, job store, mocks.
