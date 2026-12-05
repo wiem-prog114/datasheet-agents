@@ -107,9 +107,40 @@ the existing ranking preserved inside each group. This is only a URL hint: the
 downloader still checks the file is a real PDF. Per-candidate failure reasons
 remain in job data (`download_errors`). Failed jobs resume using stored search
 candidates and the current limit; completed downloads are skipped.
+## Full chain demo (CSV -> validated results)
+
+`run` chains cleaning, search, download, extraction with the selected product
+profile, and validation. It needs a configured Gemini key unless `--no-llm` is
+used (acquisition only).
+
+```powershell
+$env:SEARCH_PROVIDER = "mock"
+
+# Acquisition only: stops at DOWNLOADED and skips extraction/validation.
+python -m orchestrator run --input tests/samples/models_sample.csv --profile pv_inverter --limit 3 --data-dir data/full --samples-dir tests/samples --no-llm
+
+# Full chain with Gemini extraction + validation.
+python -m orchestrator run --input tests/samples/models_sample.csv --profile pv_inverter --limit 3 --data-dir data/full --samples-dir tests/samples
+```
+
+The command writes into `DATA_DIR`:
+
+- `acquisition.csv`: the existing one-row-per-model acquisition export.
+- `results.csv`: long format, one row per model and schema field
+  (`model_id, field, value, unit, page, snippet, status, reason, source_file`).
+- `results.xlsx`: a `results` sheet (same rows) plus a `summary` sheet (statuses,
+  field coverage, validation counts, tokens and per-agent latency).
+
+Search ranking stays heuristic in `run`; use `acquire --llm` to rank candidates
+with Gemini. Extraction uses the `--profile` folder from `config/profiles/`.
+Family datasheets are downloaded once and extracted separately for every model
+that shares the same PDF. Re-running `run` resumes failed jobs from their last
+good step without repeating finished search/download/extraction work.
 
 ## Status
 
 Phase 0: ports, domain, schema loader, job store, mocks.
 Phase 1 (Person A): CleaningAgent, SearchAgent, DownloadAgent, HTTP downloader,
 search cache, pipeline + CLI, acquisition CSV.
+Full chain (Person A): `run` command chaining acquisition with extraction and
+validation, long-format CSV + Excel report, resumable job states.

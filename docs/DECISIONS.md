@@ -136,3 +136,40 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     "<manufacturer>" "<model>"` builds the same query as `SearchAgent`, goes
     through the shared cache, and prints rank, URL and title only. It is the
     manual smoke test for a real key; it never prints the key.
+## 2026-12-03 — Full chain run command (Person A)
+
+34. **`python -m orchestrator run` extends the same pipeline registry.** With an
+    extractor/validator injected, `DOWNLOADED -> extraction -> EXTRACTED ->
+    validation -> VALIDATED`; without them (`--no-llm`) the pipeline stops at
+    `DOWNLOADED` exactly like `acquire`. Steps are registered only when their
+    agents exist, so resume never skips straight past a missing capability.
+35. **`run` defaults to Gemini extraction+validation (`--llm`); `--no-llm` is
+    acquisition only** and prints that extraction/validation were skipped.
+    Search ranking in `run` stays heuristic; Gemini ranking remains opt-in via
+    `acquire --llm`. This keeps search deterministic and avoids an extra silent
+    API call in the full chain.
+36. **Shared extraction wiring lives in `orchestrator/understanding.py`.**
+    `scripts/run_extraction.py` and the CLI both call `build_understanding`, so
+    profile loading, OCR availability, `multi_value_fields` and agent
+    construction cannot drift apart. The factory accepts injectable
+    `PDFReader`/`OCRProvider` for offline tests.
+37. **Persisted understanding metadata is plain JSON in `JobState.data`**, next
+    to the existing ranking/download data: `extraction` (full
+    `ExtractionResult` dump), `validation.values` (post-validation values),
+    `validation.issues`, token counts, and extraction/validation latencies. PDF
+    pages are cached in memory per path for the current process only; resume
+    re-reads them, which keeps the job store compact and JSON-serializable.
+38. **Family datasheets are deduplicated at download time** (`duplicate_of`
+    points to the first file). Each model still runs its own extraction and
+    validation against that shared `pdf_path`, with its own target model name.
+    Known hashes are seeded from every job status, not only `DOWNLOADED`, so a
+    later model can dedup against an already extracted/validated PDF.
+39. **Outputs:** `acquisition.csv` is unchanged. `results.csv` is long format
+    (`model_id, field, value, unit, page, snippet, status, reason,
+    source_file`); `results.xlsx` has `results` and `summary` sheets via the new
+    `adapters.excel_exporter.ExcelExporter` (openpyxl, already a dependency).
+    Field status is `ERROR`/`WARNING` from validation, `NA` for a missing value,
+    otherwise `OK`.
+40. **Tests are fully offline** (`tests/test_full_chain.py`): fake search,
+    downloader, PDF reader and LLM cover full-chain success, mid-chain failure
+    isolation, resume after failure, family PDF sharing and `--no-llm`.

@@ -2,6 +2,7 @@
 
 python -m orchestrator acquire --input tests/samples/models_sample.csv --limit 3
 python -m orchestrator search-check "Acme" "SunMax 5000"
+python -m orchestrator run --input tests/samples/models_sample.csv --profile pv_inverter
 python -m orchestrator status
 python -m orchestrator export --out data/acquisition.csv
 """
@@ -18,18 +19,30 @@ from dotenv import load_dotenv
 from adapters.cached_search import CachedSearchProvider
 from adapters.csv_exporter import CsvExporter
 from adapters.csv_input import InputConfig, read_models
+from adapters.excel_exporter import ExcelExporter
 from adapters.gemini_llm import GeminiLLMProvider, LLMConfigError
 from adapters.http_downloader import HttpDownloader
 from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
+from adapters.profile_loader import DEFAULT_PROFILE, ProfileError
+from adapters.schema_loader import SchemaError
 from adapters.sqlite_job_store import SQLiteJobStore
 from adapters.tavily_search import SearchCallError, SearchConfigError, TavilySearchProvider
+from adapters.validation_rules_loader import ValidationRulesError
 from agents.cleaning import CleaningAgent, CleaningConfig
 from agents.download import DownloadAgent
 from agents.search import SearchAgent
 from config import DEFAULT_INPUT_CONFIG_PATH
 from config.settings import Settings
-from orchestrator.pipeline import AcquisitionPipeline, acquisition_rows
+from orchestrator.pipeline import (
+    RESULTS_COLUMNS,
+    SUMMARY_COLUMNS,
+    AcquisitionPipeline,
+    acquisition_rows,
+    result_rows,
+    summary_rows,
+)
+from orchestrator.understanding import build_understanding
 from ports.downloader import Downloader
 from ports.llm import LLMProvider
 from ports.search import SearchProvider
@@ -81,13 +94,13 @@ def _build_llm(settings: Settings) -> LLMProvider:
     except LLMConfigError:
         raise typer.BadParameter(
             "Gemini requires LLM_PROVIDER=gemini, LLM_MODEL, and LLM_API_KEY. "
-            "Use --no-llm for heuristic ranking.",
+            "Use --no-llm to skip LLM calls.",
             param_hint="--llm",
         ) from None
     except Exception:  # Do not expose SDK initialization errors, which may include secrets.
         raise typer.BadParameter(
             "Could not initialize the Gemini client. Check the google-genai installation "
-            "and Gemini settings, or use --no-llm for heuristic ranking.",
+            "and Gemini settings, or use --no-llm to skip LLM calls.",
             param_hint="--llm",
         ) from None
 
@@ -180,6 +193,93 @@ def search_check(
     for rank, candidate in enumerate(results, 1):
         typer.echo(f"{rank}. {candidate.url}")
         typer.echo(f"   {candidate.title or '(no title)'}")
+
+
+@app.command()
+def run(
+    input_csv: Annotated[Path, typer.Option("--input", exists=True, dir_okay=False)],
+    profile: Annotated[
+        str, typer.Option("--profile", help="Product profile under config/profiles/.")
+    ] = DEFAULT_PROFILE,
+    limit: Annotated[int | None, typer.Option(min=1, help="Only the first N models")] = None,
+    data_dir: Annotated[Path | None, typer.Option(help="Overrides DATA_DIR")] = None,
+    input_config: Annotated[Path, typer.Option(exists=True)] = DEFAULT_INPUT_CONFIG_PATH,
+    downloader: Annotated[str, typer.Option(help="auto | mock | http")] = "auto",
+    samples_dir: Annotated[Path, typer.Option(help="Mock adapters' folder")] = DEFAULT_SAMPLES,
+    valid_until_min: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
+    valid_until_max: Annotated[str | None, typer.Option(help="YYYY-MM-DD")] = None,
+    max_attempts: Annotated[int, typer.Option(min=1)] = 3,
+    max_candidates: Annotated[int, typer.Option(min=1, help="Downloads to try per model")] = 3,
+    llm: Annotated[
+        bool, typer.Option("--llm/--no-llm", help="Extract and validate with Gemini")
+    ] = True,
+) -> None:
+    """Full chain: clean -> search -> download -> extract -> validate, resumable."""
+    settings = _settings(data_dir)
+    records = read_models(input_csv, InputConfig.load(input_config))
+    cleaning = CleaningAgent(
+        CleaningConfig(
+            valid_until_min=date.fromisoformat(valid_until_min) if valid_until_min else None,
+            valid_until_max=date.fromisoformat(valid_until_max) if valid_until_max else None,
+        )
+    )
+    search_agent = SearchAgent(build_search(settings, samples_dir))
+    download_agent = DownloadAgent(
+        build_downloader(downloader, settings, samples_dir),
+        settings.pdf_dir,
+        max_candidates=max_candidates,
+    )
+
+    extractor = validator = None
+    if llm:
+        try:
+            understanding = build_understanding(_build_llm(settings), profile=profile)
+        except (ProfileError, SchemaError, ValidationRulesError) as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+        extractor, validator = understanding.extractor, understanding.validator
+
+    store = SQLiteJobStore(settings.db_path)
+    try:
+        pipeline = AcquisitionPipeline(
+            store,
+            cleaning,
+            search_agent,
+            download_agent,
+            extractor=extractor,
+            validator=validator,
+            max_attempts=max_attempts,
+        )
+        cleaned = pipeline.ingest(records, limit=limit)
+        for r in cleaned.rejected:
+            typer.echo(f"skipped row {r.row_number} {r.manufacturer} {r.model}: {r.reason}")
+        for w in cleaned.warnings:
+            typer.echo(f"warning: {w}")
+        pipeline.run(only=[m.model_id for m in cleaned.models])
+        _print_status(store)
+
+        jobs = store.list_jobs()
+        acquisition_path = CsvExporter().export(
+            acquisition_rows(jobs), settings.data_dir / "acquisition.csv"
+        )
+        typer.echo(f"acquisition CSV: {acquisition_path}")
+        if not llm:
+            typer.echo("Extraction and validation skipped (--no-llm); acquisition only.")
+            return
+
+        rows = result_rows(jobs)
+        results_path = CsvExporter().export(rows, settings.data_dir / "results.csv")
+        excel_path = ExcelExporter().export(
+            rows,
+            settings.data_dir / "results.xlsx",
+            columns=RESULTS_COLUMNS,
+            summary_rows=summary_rows(jobs),
+            summary_columns=SUMMARY_COLUMNS,
+        )
+        typer.echo(f"results CSV: {results_path}")
+        typer.echo(f"results Excel: {excel_path}")
+    finally:
+        store.close()
 
 
 @app.command()
