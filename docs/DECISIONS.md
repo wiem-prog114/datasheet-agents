@@ -223,3 +223,27 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     on every run, so resume/retry behaviour is unchanged.
 48. **Default `--max-candidates` is 6 for `run` too** (it was 3); `acquire` already
     defaulted to 6. The limit counts real download attempts, not host-skips.
+
+## 2026-12-06 — Read-only batch dashboard
+
+49. **Separate app, read-only.** `ui/dashboard.py` is a new Streamlit app next to
+    the existing `ui/app.py` (left untouched). It opens each `jobs.sqlite` with
+    `SQLiteJobStore(..., read_only=True)`, makes no network or LLM call and
+    writes no file; PDF pages are rendered in memory with PyMuPDF. The sidebar
+    defaults to `DATA_DIR` (environment only, `.env` is never loaded or read) and
+    lists the subfolders that contain a `jobs.sqlite`.
+50. **The dashboard reads the persisted pipeline layout, not a copy.** Values come
+    from `extraction` / `validation.values` with `validation.issues` and
+    `validation.field_status`; the proof table is produced by
+    `orchestrator.pipeline.result_rows`, so it matches `results.csv` exactly.
+    Tokens are extraction input + output + `search_llm_tokens`; total time is the
+    sum of the flat `search_/download_/extraction_/validation_latency_s` keys;
+    WARNING/ERROR counts are the stored `warning_count` / `error_count`.
+51. **Degradation instead of tracebacks.** A missing data folder, a folder without
+    `jobs.sqlite`, an empty store, an unreadable database, a missing PDF, an
+    out-of-range page and a snippet absent from its page each show a message.
+    Source badges use `adapters.sources_loader.load_sources`; a missing or invalid
+    `config/sources.yaml` simply shows no badge. Tests use a temporary job store
+    and a generated PDF, plus `streamlit.testing` AppTest runs for the empty and
+    seeded cases.
+

@@ -172,6 +172,31 @@ report lists failed and not-found models with their reasons, flagged values,
 recorded tokens, and average and total latency per measured step. An
 acquisition-only run has no extraction fields or validation issues to report.
 
+## Batch dashboard (read-only)
+
+```powershell
+python -m streamlit run ui/dashboard.py
+```
+
+A read-only view of a persisted batch. The sidebar lists the subfolders of the
+data folder (default `DATA_DIR`, else `data/`) that contain a `jobs.sqlite`;
+each store is opened with `SQLiteJobStore(..., read_only=True)`. No network, no
+LLM, no writes: PDFs are only rendered in memory with PyMuPDF.
+
+- **Overview**: models, % VALIDATED, FAILED, warning/error counts, total tokens,
+  total measured time, a bar chart of statuses, and latency per step.
+- **Models**: one row per model with status, attempts, source host tagged
+  `official` or `aggregator` from `config/sources.yaml`, PDF path and a
+  truncated failure reason; the full text is in an expander.
+- **Proof**: pick a model, inspect its field table (value, unit, page, snippet,
+  status, reason) and see the cited page rendered with the snippet highlighted
+  (`page.search_for`).
+
+Missing or empty folders, stores without jobs, missing PDFs, out-of-range pages
+and snippets that are not on the page all show a message instead of a
+traceback. Tests (`tests/test_dashboard.py`) run offline against a temporary
+job store and a small generated PDF.
+
 ## Status
 
 Phase 0: ports, domain, schema loader, job store, mocks.
