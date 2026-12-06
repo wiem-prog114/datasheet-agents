@@ -12,29 +12,60 @@ import io
 import re
 import shutil
 import tempfile
+import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import httpx
+import typer
 from dotenv import load_dotenv
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
+from adapters.csv_exporter import CsvExporter
+from adapters.csv_input import InputConfig, read_models
+from adapters.excel_exporter import ExcelExporter
 from adapters.gemini_llm import GeminiLLMProvider, LLMCallError, LLMConfigError
 from adapters.ocr_tesseract import TesseractOCRProvider, parse_ocr_languages
 from adapters.pdf_reader import PDFReadError, PyMuPDFReader
 from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, list_profiles, load_profile
 from adapters.schema_loader import SchemaError
+from adapters.sources_loader import SourcesError, load_sources
+from adapters.sqlite_job_store import SQLiteJobStore
+from adapters.tavily_search import SearchCallError, SearchConfigError
 from adapters.validation_rules_loader import ValidationRulesError
+from agents.cleaning import CleaningAgent
+from agents.download import DownloadAgent
 from agents.extraction import DEFAULT_MAX_CHARS, DEFAULT_MAX_PAGES, ExtractionAgent
+from agents.search import SearchAgent
 from agents.validation import ValidationAgent, ValidationOutput
+from config import DEFAULT_INPUT_CONFIG_PATH
 from config.settings import Settings
 from domain.models import CleanedModel, ExtractionResult, Severity, ValidationIssue
 from domain.naming import safe_token
+from orchestrator.cli import (
+    DEFAULT_SAMPLES,
+    _build_llm,
+    _settings,
+    build_downloader,
+    build_search,
+)
+from orchestrator.pipeline import (
+    RESULTS_COLUMNS,
+    SUMMARY_COLUMNS,
+    AcquisitionPipeline,
+    acquisition_rows,
+    result_rows,
+    summary_rows,
+)
+from orchestrator.understanding import build_understanding
+from ports.downloader import Downloader
 from ports.llm import LLMProvider
 from ports.ocr import OCRProvider
 from ports.pdf_reader import PDFReader
+from ports.search import SearchProvider
 
 STATUS_LABELS = {
     "OK": "OK",
@@ -207,6 +238,123 @@ def run_single_pdf(
     )
 
 
+@dataclass(frozen=True)
+class FullChainOutput:
+    """Result bundle returned by :func:`run_full_chain`."""
+
+    data_dir: Path
+    results_csv_path: Path
+    results_excel_path: Path
+    results_rows: list[dict[str, str]]
+    status_rows: list[dict[str, str]]
+    csv_bytes: bytes
+    excel_bytes: bytes
+    rejected_rows: list[dict[str, str]]
+    cleaning_warnings: list[str]
+
+
+def _read_semicolon_csv(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        return []
+    with path.open("r", encoding="utf-8-sig", newline="") as fh:
+        return [dict(row) for row in csv.DictReader(fh, delimiter=";")]
+
+
+def run_full_chain(
+    input_csv: Path,
+    *,
+    profile: str = DEFAULT_PROFILE,
+    limit: int = 3,
+    data_dir: Path | None = None,
+    input_config_path: Path = DEFAULT_INPUT_CONFIG_PATH,
+    samples_dir: Path = DEFAULT_SAMPLES,
+    search: SearchProvider | None = None,
+    downloader: Downloader | None = None,
+    llm: LLMProvider | None = None,
+) -> FullChainOutput:
+    """Run the full acquisition + understanding pipeline on an input CSV.
+
+    Reuses ``_settings``, ``build_search``, ``build_downloader``, ``_build_llm``
+    from ``orchestrator.cli`` and ``build_understanding`` from
+    ``orchestrator.understanding``. The ``AcquisitionPipeline`` and exporter
+    wiring itself lives inside the Typer ``run`` command in
+    ``orchestrator/cli.py`` (no standalone helper exists), so that wiring is
+    replicated here with injectable ports for offline tests.
+    """
+    run_dir = data_dir if data_dir is not None else Path("data") / "ui_runs" / uuid.uuid4().hex[:10]
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    settings = _settings(run_dir)
+    sources = load_sources(settings.sources_path)
+    records = read_models(input_csv, InputConfig.load(input_config_path))
+
+    search_provider = search if search is not None else build_search(settings, samples_dir)
+    downloader_impl = (
+        downloader if downloader is not None else build_downloader("auto", settings, samples_dir)
+    )
+    llm_provider = llm if llm is not None else _build_llm(settings)
+    understanding = build_understanding(llm_provider, profile=profile)
+
+    store = SQLiteJobStore(settings.db_path)
+    try:
+        pipeline = AcquisitionPipeline(
+            store,
+            CleaningAgent(),
+            SearchAgent(search_provider, sources=sources),
+            DownloadAgent(downloader_impl, settings.pdf_dir, sources=sources),
+            extractor=understanding.extractor,
+            validator=understanding.validator,
+        )
+        cleaned = pipeline.ingest(records, limit=limit)
+        pipeline.run(only=[m.model_id for m in cleaned.models])
+
+        jobs = store.list_jobs()
+        CsvExporter().export(acquisition_rows(jobs), settings.data_dir / "acquisition.csv")
+        rows = result_rows(jobs)
+        results_csv_path = CsvExporter().export(rows, settings.data_dir / "results.csv")
+        results_excel_path = ExcelExporter().export(
+            rows,
+            settings.data_dir / "results.xlsx",
+            columns=RESULTS_COLUMNS,
+            summary_rows=summary_rows(jobs),
+            summary_columns=SUMMARY_COLUMNS,
+        )
+
+        status_rows = [
+            {
+                "model_id": job.model_id,
+                "Fabricant": job.manufacturer,
+                "Modèle": job.model,
+                "Statut": job.status.value,
+                "Raison / Détail": job.last_error or str(job.data.get("pdf_path") or ""),
+            }
+            for job in jobs
+        ]
+        rejected_rows = [
+            {
+                "Ligne": str(r.row_number),
+                "Fabricant": r.manufacturer,
+                "Modèle": r.model,
+                "Motif": r.reason,
+            }
+            for r in cleaned.rejected
+        ]
+    finally:
+        store.close()
+
+    return FullChainOutput(
+        data_dir=settings.data_dir,
+        results_csv_path=results_csv_path,
+        results_excel_path=results_excel_path,
+        results_rows=_read_semicolon_csv(results_csv_path),
+        status_rows=status_rows,
+        csv_bytes=results_csv_path.read_bytes(),
+        excel_bytes=results_excel_path.read_bytes(),
+        rejected_rows=rejected_rows,
+        cleaning_warnings=list(cleaned.warnings),
+    )
+
+
 def build_results_rows(
     field_names: list[str], validation: ValidationOutput
 ) -> list[dict[str, str]]:
@@ -322,6 +470,37 @@ def format_error_message(exc: Exception) -> str:
             "Configuration LLM manquante ou invalide : vérifiez la variable "
             "d'environnement requise dans .env (non affichée par sécurité)."
         )
+    if isinstance(exc, SearchConfigError):
+        return (
+            "Configuration de recherche web manquante ou invalide : vérifiez "
+            "SEARCH_PROVIDER et SEARCH_API_KEY dans .env (non affichée par sécurité)."
+        )
+    if isinstance(exc, typer.BadParameter):
+        low = msg.lower()
+        if "search_api_key" in low or "search_provider" in low:
+            return (
+                "Configuration de recherche web manquante ou invalide : vérifiez "
+                "SEARCH_PROVIDER et SEARCH_API_KEY dans .env (non affichée par sécurité)."
+            )
+        if "llm_api_key" in low or "gemini" in low:
+            return (
+                "Configuration LLM manquante ou invalide : vérifiez LLM_PROVIDER, "
+                "LLM_MODEL et LLM_API_KEY dans .env (non affichée par sécurité)."
+            )
+        return f"Paramètre invalide : {msg}"
+    if isinstance(exc, SearchCallError):
+        low = msg.lower()
+        if "401" in low or "403" in low or "unauthorized" in low or "api key" in low:
+            return (
+                "Clé API de recherche refusée ou invalide : vérifiez SEARCH_API_KEY "
+                "dans .env (non affichée par sécurité)."
+            )
+        if "429" in low or "quota" in low or "rate" in low:
+            return (
+                "Limite de requêtes de l'API de recherche atteinte (erreur 429). "
+                "Patientez avant de relancer."
+            )
+        return f"Échec de la recherche web : {msg}"
     if isinstance(exc, LLMCallError):
         low = msg.lower()
         if "503" in low or "unavailable" in low or "high demand" in low:
@@ -335,6 +514,13 @@ def format_error_message(exc: Exception) -> str:
                 "Patientez avant de relancer."
             )
         return f"Échec de l'appel au modèle de langage : {msg}"
+    if isinstance(exc, (httpx.HTTPError, ConnectionError, TimeoutError)):
+        return (
+            "Erreur réseau lors de la recherche ou du téléchargement : "
+            "vérifiez votre connexion internet et réessayez."
+        )
+    if isinstance(exc, SourcesError):
+        return f"Configuration des sources invalide : {msg}"
     if isinstance(exc, PDFReadError):
         return f"Impossible de lire le fichier PDF : {msg}"
     if isinstance(exc, (ProfileError, SchemaError, ValidationRulesError)):
@@ -713,8 +899,9 @@ def main() -> None:
     with st.sidebar:
         st.subheader("Paramètres d'analyse")
         st.info(
-            "La recherche web automatique n'est pas incluse : importez directement "
-            "la fiche technique au format PDF."
+            "Analyse unitaire : importez directement un PDF local. "
+            "Pour la recherche web et le traitement d'un CSV complet, "
+            "utilisez l'onglet « Chaîne complète »."
         )
         with st.form("extraction_form"):
             uploaded = st.file_uploader("Fichier PDF de la datasheet", type=["pdf"])
@@ -792,7 +979,9 @@ def main() -> None:
                 finally:
                     shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    tab_extract, tab_eval = st.tabs(["Résultats d'extraction", "Rapports d'évaluation"])
+    tab_extract, tab_eval, tab_chain = st.tabs(
+        ["Résultats d'extraction", "Rapports d'évaluation", "Chaîne complète"]
+    )
 
     with tab_extract:
         res = st.session_state.get("ui_result")
@@ -882,6 +1071,124 @@ def main() -> None:
                     st.dataframe(table_rows, use_container_width=True, hide_index=True)
                 else:
                     st.caption("Table vide.")
+
+    with tab_chain:
+        st.subheader("Chaîne complète (CSV → recherche → téléchargement → extraction → validation)")
+        with st.form("full_chain_form"):
+            chain_csv = st.file_uploader(
+                "Fichier CSV d'entrée",
+                type=["csv"],
+                key="chain_csv",
+            )
+            col_prof, col_lim = st.columns([2, 1])
+            chain_profile = col_prof.selectbox(
+                "Profil produit",
+                options=profiles,
+                index=0,
+                key="chain_profile",
+            )
+            chain_limit = col_lim.number_input(
+                "Limite de modèles",
+                min_value=1,
+                max_value=10,
+                value=3,
+                step=1,
+                key="chain_limit",
+            )
+            chain_submitted = st.form_submit_button(
+                "Lancer la chaîne complète",
+                type="primary",
+            )
+
+        if chain_submitted:
+            if chain_csv is None:
+                st.error("Veuillez téléverser un fichier CSV.")
+            else:
+                tmp_dir = Path(tempfile.mkdtemp(prefix="datasheet_chain_"))
+                safe_csv_name = Path(chain_csv.name).name or "models.csv"
+                tmp_csv = tmp_dir / safe_csv_name
+                try:
+                    tmp_csv.write_bytes(chain_csv.getbuffer())
+                    with st.spinner(
+                        "Exécution de la chaîne complète en cours "
+                        "(recherche, téléchargement, extraction, validation)..."
+                    ):
+                        chain_out = run_full_chain(
+                            tmp_csv,
+                            profile=chain_profile,
+                            limit=int(chain_limit),
+                        )
+                except Exception as exc:
+                    st.error(format_error_message(exc))
+                else:
+                    st.session_state["chain_result"] = {
+                        "csv_name": safe_csv_name,
+                        "profile": chain_profile,
+                        "limit": int(chain_limit),
+                        "status_rows": chain_out.status_rows,
+                        "results_rows": chain_out.results_rows,
+                        "csv_bytes": chain_out.csv_bytes,
+                        "excel_bytes": chain_out.excel_bytes,
+                        "rejected_rows": chain_out.rejected_rows,
+                        "cleaning_warnings": chain_out.cleaning_warnings,
+                    }
+                finally:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+
+        chain_res = st.session_state.get("chain_result")
+        if not chain_res:
+            st.markdown(
+                '<div class="empty-state">'
+                "Téléversez un fichier CSV, choisissez un profil et une limite (1 à 10) "
+                "puis lancez la chaîne complète."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            status_rows = chain_res["status_rows"]
+            validated_count = sum(1 for r in status_rows if r["Statut"] == "VALIDATED")
+            failed_count = sum(
+                1 for r in status_rows if r["Statut"] in ("FAILED", "NOT_FOUND")
+            )
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Modèles traités", len(status_rows))
+            m2.metric("Validés", validated_count)
+            m3.metric("Non trouvés / échoués", failed_count)
+            m4.metric("Lignes dans results.csv", len(chain_res["results_rows"]))
+
+            for warn in chain_res["cleaning_warnings"]:
+                st.warning(f"Nettoyage : {warn}")
+            if chain_res["rejected_rows"]:
+                st.warning("Certaines lignes du CSV ont été ignorées lors du nettoyage.")
+                st.dataframe(chain_res["rejected_rows"], width="stretch", hide_index=True)
+
+            st.subheader("Statut par modèle")
+            if status_rows:
+                st.dataframe(status_rows, width="stretch", hide_index=True)
+            else:
+                st.info("Aucun modèle enregistré dans le job store.")
+
+            st.subheader("Résultats extraits (results.csv)")
+            if chain_res["results_rows"]:
+                st.dataframe(chain_res["results_rows"], width="stretch", hide_index=True)
+            else:
+                st.info("Aucune valeur extraite dans results.csv.")
+
+            dl1, dl2, _ = st.columns([1.2, 1.4, 2.4])
+            dl1.download_button(
+                "Télécharger results.csv",
+                data=chain_res["csv_bytes"],
+                file_name="results.csv",
+                mime="text/csv",
+                key="chain_dl_csv",
+            )
+            dl2.download_button(
+                "Télécharger results.xlsx",
+                data=chain_res["excel_bytes"],
+                file_name="results.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="chain_dl_xlsx",
+            )
 
 
 if __name__ == "__main__":

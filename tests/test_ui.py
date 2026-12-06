@@ -6,10 +6,15 @@ import io
 import json
 from pathlib import Path
 
+import httpx
 import pymupdf
+import typer
 from openpyxl import load_workbook
 
 from adapters.gemini_llm import LLMCallError, LLMConfigError
+from adapters.mock_downloader import MockDownloader
+from adapters.mock_search import MockSearchProvider
+from adapters.tavily_search import SearchCallError, SearchConfigError
 from domain.models import LLMResponse
 from ui.app import (
     build_results_rows,
@@ -17,6 +22,7 @@ from ui.app import (
     export_excel_bytes,
     format_error_message,
     load_eval_reports,
+    run_full_chain,
     run_single_pdf,
 )
 
@@ -177,3 +183,90 @@ def test_load_eval_reports_and_error_messages(tmp_path: Path) -> None:
     err_cfg = format_error_message(LLMConfigError("GEMINI_API_KEY=secret123 missing"))
     assert "secret123" not in err_cfg
     assert ".env" in err_cfg
+
+    err_search_cfg = format_error_message(SearchConfigError("tvly-secret missing"))
+    assert "tvly-secret" not in err_search_cfg
+    assert "SEARCH_API_KEY" in err_search_cfg
+
+    err_bad_param = format_error_message(
+        typer.BadParameter("SEARCH_PROVIDER=tavily requires SEARCH_API_KEY")
+    )
+    assert "SEARCH_API_KEY" in err_bad_param
+
+    err_search_rate = format_error_message(SearchCallError("429 rate limit exceeded"))
+    assert "429" in err_search_rate
+
+    err_net = format_error_message(httpx.ConnectError("network unreachable"))
+    assert "réseau" in err_net.lower()
+
+
+def test_run_full_chain_offline(tmp_path: Path) -> None:
+    samples_dir = tmp_path / "samples"
+    samples_dir.mkdir()
+    _make_pdf(
+        samples_dir / "Acme_Sun-5000.pdf",
+        [
+            "Acme Sun-5000 Inverter Datasheet\n"
+            "Rated AC output power: 5000 W\n"
+            "Weight: 20 kg\n"
+        ],
+    )
+
+    csv_path = tmp_path / "models.csv"
+    csv_path.write_text(
+        "Manufacturer;Model/Type;AC Power;Acceptance valid until\n"
+        "Acme;Sun-5000;5000 W;2027-12-31\n"
+        "Unknown;Ghost-999;1000 W;2027-12-31\n",
+        encoding="utf-8",
+    )
+
+    fake_llm = _FakeLLM(
+        {
+            "values": [
+                {
+                    "field": "rated_ac_power",
+                    "value": 5000,
+                    "unit": "W",
+                    "page": 1,
+                    "snippet": "Rated AC output power: 5000 W",
+                    "confidence": 0.99,
+                },
+                {
+                    "field": "weight",
+                    "value": 20,
+                    "unit": "kg",
+                    "page": 1,
+                    "snippet": "Weight: 20 kg",
+                    "confidence": 0.95,
+                },
+            ]
+        }
+    )
+
+    out = run_full_chain(
+        csv_path,
+        profile="pv_inverter",
+        limit=3,
+        data_dir=tmp_path / "ui_run",
+        samples_dir=samples_dir,
+        search=MockSearchProvider(samples_dir),
+        downloader=MockDownloader(samples_dir),
+        llm=fake_llm,
+    )
+
+    assert out.results_csv_path.is_file()
+    assert out.results_excel_path.is_file()
+
+    by_model = {r["model_id"]: r for r in out.status_rows}
+    assert by_model["acme__sun-5000"]["Statut"] == "VALIDATED"
+    assert by_model["unknown__ghost-999"]["Statut"] == "NOT_FOUND"
+    assert "no candidate" in by_model["unknown__ghost-999"]["Raison / Détail"]
+
+    by_field = {
+        (r["model_id"], r["field"]): r for r in out.results_rows
+    }
+    assert by_field[("acme__sun-5000", "rated_ac_power")]["value"] == "5000"
+    assert by_field[("acme__sun-5000", "rated_ac_power")]["status"] == "OK"
+
+    wb = load_workbook(io.BytesIO(out.excel_bytes))
+    assert len(wb.sheetnames) >= 1
