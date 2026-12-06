@@ -1,0 +1,70 @@
+# Official manufacturer domains vs. datasheet aggregators.
+#
+# Manufacturer keys are normalized with the same helper as the CleaningAgent
+# (lowercase, non-alphanumerics -> "-"), so "STMicroelectronics" and
+# "ST Microelectronics" are different keys: use `aliases` for spelling variants.
+#
+# A domain matches a hostname when they are equal or the hostname ends with
+# "." + domain ("st.com" matches "www.st.com"). An entry without a dot
+# ("alldatasheet") matches that name under every TLD.
+#
+# This file is optional: if it is missing, ranking and download order keep the
+# previous (manufacturer-name-in-domain) behaviour.
+
+official_domains:
+  STMicroelectronics:
+    - st.com
+  Microchip:
+    - microchip.com
+  Atmel:
+    - microchip.com
+  Texas Instruments:
+    - ti.com
+  Espressif:
+    - espressif.com
+  Raspberry Pi:
+    - raspberrypi.com
+    - datasheets.raspberrypi.com
+  Nordic Semiconductor:
+    - nordicsemi.com
+    - infocenter.nordicsemi.com
+  Fronius:
+    - fronius.com
+  Sungrow:
+    - sungrowpower.com
+  Huawei:
+    - huawei.com
+    - solar.huawei.com
+  SMA:
+    - sma.de
+    - sma-solar.com
+
+# Alternate manufacturer spellings from the input CSV -> official_domains key.
+aliases:
+  ST: STMicroelectronics
+  STM: STMicroelectronics
+  ST Microelectronics: STMicroelectronics
+  STMicroelectronics N.V.: STMicroelectronics
+  Microchip Technology: Microchip
+  Atmel Corporation: Atmel
+  Texas Instruments Incorporated: Texas Instruments
+  TI: Texas Instruments
+  Espressif Systems: Espressif
+  Raspberry Pi Foundation: Raspberry Pi
+  Raspberry Pi Ltd: Raspberry Pi
+  Nordic: Nordic Semiconductor
+  SMA Solar Technology: SMA
+  SMA Solar Technology AG: SMA
+  Huawei Technologies: Huawei
+
+# Third-party datasheet sites. They are ranked down and downloaded last.
+aggregator_domains:
+  - octopart.com
+  - datasheet4u.com
+  - datasheetvend.com
+  - chipdatasheet.com
+  - datasheethub.com
+  - datasheet-pdf.info
+  - alldatasheet
+  - rlocman
+  - radiolocman
