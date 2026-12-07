@@ -247,3 +247,36 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     and a generated PDF, plus `streamlit.testing` AppTest runs for the empty and
     seeded cases.
 
+## 2026-12-07 — Dashboard quality, evaluation and compare tabs
+
+52. **Coverage denominator = validated models.** The Quality tab follows the
+    stored `validation.values` (the same snapshot as the pipeline reports) and
+    divides each field's non-NA count by the number of models that have such a
+    values dict, not by the batch size: FAILED/NOT_FOUND models never had a
+    chance to produce a value. A field is "NA everywhere" when its count is zero.
+    Warnings are the stored `validation.issues` with severity `WARNING`, grouped
+    by exact reason text and by `model_id`; ERROR issues stay in the Overview
+    counters and are not mixed into the warning groups.
+53. **Evaluation folders are read, never re-run.** A folder qualifies when it
+    contains `eval_summary.csv`; `eval_models.csv` and `eval_mismatches.csv` are
+    optional. Files are parsed as the `;`/UTF-8-sig CSVs written by
+    `CsvExporter`, with the real column names (`precision`, `wrong_values`,
+    `expected_page`, `ocr_notes`, `page_selection_note`, ...). Missing ratios are
+    recomputed from the stored counts, and `OVERALL` is used as-is when present,
+    otherwise aggregated from the per-field rows. An absent folder, an empty CSV
+    or a missing column shows a message instead of a traceback.
+54. **Compare works on two snapshots only.** Pipeline runs are compared from the
+    same `compare_runs` aggregation as the Overview; a model present in only one
+    store is reported with status `absent`. Evaluation deltas are B minus A per
+    field, with ratio deltas shown in percentage points and warning/wrong-value
+    deltas as integers; `OVERALL` stays last.
+55. **`manual_models.txt` is optional and read-only.** The file sits next to a
+    `jobs.sqlite` (`data/<run>/manual_models.txt`), one model id per line; blank
+    lines and `#` comments are ignored. Absent file = column hidden; present but
+    empty = column shown with a message; unreadable file = column hidden. The
+    dashboard never writes it, and the Models tab still filters by status.
+56. **New UI code stays in `ui/dashboard.py`.** `ui/app.py`, `eval/`, `ports/`
+    and `domain/` are untouched; the evaluation files are parsed with the
+    standard `csv` module instead of importing `eval.runner` (which would drag
+    the LLM/PDF stack into the dashboard). Everything remains offline.
+
