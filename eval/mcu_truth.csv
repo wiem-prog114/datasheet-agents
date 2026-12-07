@@ -1,0 +1,91 @@
+Fabricant;Modèle;Champ;Valeur;Unité;Fichier;Page
+Espressif;ESP32-S3;architecture;Xtensa dual-core 32-bit LX7;;Espressif_ESP32-S3.pdf;3
+Espressif;ESP32-S3;max_clock_mhz;240;MHz;Espressif_ESP32-S3.pdf;3
+Espressif;ESP32-S3;flash_kb;0;KB;Espressif_ESP32-S3.pdf;13
+Espressif;ESP32-S3;ram_kb;512;KB;Espressif_ESP32-S3.pdf;4
+Espressif;ESP32-S3;supply_voltage_min_v;3.0;V;Espressif_ESP32-S3.pdf;64
+Espressif;ESP32-S3;supply_voltage_max_v;3.6;V;Espressif_ESP32-S3.pdf;64
+Espressif;ESP32-S3;gpio_count;45;;Espressif_ESP32-S3.pdf;1
+Espressif;ESP32-S3;package;QFN56;;Espressif_ESP32-S3.pdf;1
+Espressif;ESP32-S3;operating_temp_max_c;105;°C;Espressif_ESP32-S3.pdf;13
+Espressif;ESP32-C3;architecture;32-bit RISC-V single-core;;Espressif_ESP32-C3.pdf;3
+Espressif;ESP32-C3;max_clock_mhz;160;MHz;Espressif_ESP32-C3.pdf;3
+Espressif;ESP32-C3;flash_kb;0;KB;Espressif_ESP32-C3.pdf;12
+Espressif;ESP32-C3;ram_kb;400;KB;Espressif_ESP32-C3.pdf;4
+Espressif;ESP32-C3;supply_voltage_min_v;3.0;V;Espressif_ESP32-C3.pdf;55
+Espressif;ESP32-C3;supply_voltage_max_v;3.6;V;Espressif_ESP32-C3.pdf;55
+Espressif;ESP32-C3;gpio_count;22;;Espressif_ESP32-C3.pdf;12
+Espressif;ESP32-C3;package;QFN32;;Espressif_ESP32-C3.pdf;12
+Espressif;ESP32-C3;operating_temp_max_c;105;°C;Espressif_ESP32-C3.pdf;12
+Raspberry Pi;RP2040;architecture;Dual ARM Cortex-M0+;;Raspberry Pi_RP2040.pdf;10
+Raspberry Pi;RP2040;max_clock_mhz;200;MHz;Raspberry Pi_RP2040.pdf;11
+Raspberry Pi;RP2040;flash_kb;0;KB;Raspberry Pi_RP2040.pdf;10
+Raspberry Pi;RP2040;ram_kb;264;KB;Raspberry Pi_RP2040.pdf;10
+Raspberry Pi;RP2040;supply_voltage_min_v;NA;;Raspberry Pi_RP2040.pdf;
+Raspberry Pi;RP2040;supply_voltage_max_v;NA;;Raspberry Pi_RP2040.pdf;
+Raspberry Pi;RP2040;gpio_count;30;;Raspberry Pi_RP2040.pdf;10
+Raspberry Pi;RP2040;package;QFN56;;Raspberry Pi_RP2040.pdf;13
+Raspberry Pi;RP2040;operating_temp_max_c;85;°C;Raspberry Pi_RP2040.pdf;592
+Raspberry Pi;RP2350;architecture;Dual Cortex-M33 or Hazard3;;Raspberry Pi_RP2350.pdf;14
+Raspberry Pi;RP2350;max_clock_mhz;150;MHz;Raspberry Pi_RP2350.pdf;14
+Raspberry Pi;RP2350;flash_kb;0;KB;Raspberry Pi_RP2350.pdf;14
+Raspberry Pi;RP2350;ram_kb;520;KB;Raspberry Pi_RP2350.pdf;14
+Raspberry Pi;RP2350;supply_voltage_min_v;NA;;Raspberry Pi_RP2350.pdf;
+Raspberry Pi;RP2350;supply_voltage_max_v;NA;;Raspberry Pi_RP2350.pdf;
+Raspberry Pi;RP2350;gpio_count;NA;;Raspberry Pi_RP2350.pdf;
+Raspberry Pi;RP2350;package;NA;;Raspberry Pi_RP2350.pdf;
+Raspberry Pi;RP2350;operating_temp_max_c;85;°C;Raspberry Pi_RP2350.pdf;1337
+STMicroelectronics;STM32F103C8;architecture;Arm Cortex-M3;;STMicroelectronics_STM32F103C8.pdf;1
+STMicroelectronics;STM32F103C8;max_clock_mhz;72;MHz;STMicroelectronics_STM32F103C8.pdf;1
+STMicroelectronics;STM32F103C8;flash_kb;64;KB;STMicroelectronics_STM32F103C8.pdf;104
+STMicroelectronics;STM32F103C8;ram_kb;20;KB;STMicroelectronics_STM32F103C8.pdf;10
+STMicroelectronics;STM32F103C8;supply_voltage_min_v;2.0;V;STMicroelectronics_STM32F103C8.pdf;10
+STMicroelectronics;STM32F103C8;supply_voltage_max_v;3.6;V;STMicroelectronics_STM32F103C8.pdf;10
+STMicroelectronics;STM32F103C8;gpio_count;37;;STMicroelectronics_STM32F103C8.pdf;10
+STMicroelectronics;STM32F103C8;package;NA;;STMicroelectronics_STM32F103C8.pdf;
+STMicroelectronics;STM32F103C8;operating_temp_max_c;NA;°C;STMicroelectronics_STM32F103C8.pdf;
+STMicroelectronics;STM32F407VG;architecture;Arm Cortex-M4;;STMicroelectronics_STM32F407VG.pdf;1
+STMicroelectronics;STM32F407VG;max_clock_mhz;168;MHz;STMicroelectronics_STM32F407VG.pdf;1
+STMicroelectronics;STM32F407VG;flash_kb;1024;KB;STMicroelectronics_STM32F407VG.pdf;186
+STMicroelectronics;STM32F407VG;ram_kb;192;KB;STMicroelectronics_STM32F407VG.pdf;15
+STMicroelectronics;STM32F407VG;supply_voltage_min_v;1.8;V;STMicroelectronics_STM32F407VG.pdf;1
+STMicroelectronics;STM32F407VG;supply_voltage_max_v;3.6;V;STMicroelectronics_STM32F407VG.pdf;1
+STMicroelectronics;STM32F407VG;gpio_count;82;;STMicroelectronics_STM32F407VG.pdf;16
+STMicroelectronics;STM32F407VG;package;LQFP100;;STMicroelectronics_STM32F407VG.pdf;16
+STMicroelectronics;STM32F407VG;operating_temp_max_c;NA;°C;STMicroelectronics_STM32F407VG.pdf;
+Microchip;ATmega328P;architecture;8-bit AVR RISC;;Microchip_ATmega328P.pdf;1
+Microchip;ATmega328P;max_clock_mhz;20;MHz;Microchip_ATmega328P.pdf;2
+Microchip;ATmega328P;flash_kb;32;KB;Microchip_ATmega328P.pdf;16
+Microchip;ATmega328P;ram_kb;2;KB;Microchip_ATmega328P.pdf;16
+Microchip;ATmega328P;supply_voltage_min_v;1.8;V;Microchip_ATmega328P.pdf;2
+Microchip;ATmega328P;supply_voltage_max_v;5.5;V;Microchip_ATmega328P.pdf;2
+Microchip;ATmega328P;gpio_count;23;;Microchip_ATmega328P.pdf;2
+Microchip;ATmega328P;package;NA;;Microchip_ATmega328P.pdf;
+Microchip;ATmega328P;operating_temp_max_c;85;°C;Microchip_ATmega328P.pdf;2
+Microchip;ATmega2560;architecture;8-bit AVR RISC;;Microchip_ATmega2560.pdf;5
+Microchip;ATmega2560;max_clock_mhz;16;MHz;Microchip_ATmega2560.pdf;1
+Microchip;ATmega2560;flash_kb;256;KB;Microchip_ATmega2560.pdf;7
+Microchip;ATmega2560;ram_kb;8;KB;Microchip_ATmega2560.pdf;7
+Microchip;ATmega2560;supply_voltage_min_v;4.5;V;Microchip_ATmega2560.pdf;410
+Microchip;ATmega2560;supply_voltage_max_v;5.5;V;Microchip_ATmega2560.pdf;355
+Microchip;ATmega2560;gpio_count;86;;Microchip_ATmega2560.pdf;7
+Microchip;ATmega2560;package;NA;;Microchip_ATmega2560.pdf;
+Microchip;ATmega2560;operating_temp_max_c;85;°C;Microchip_ATmega2560.pdf;1
+Nordic Semiconductor;nRF52840;architecture;Arm Cortex-M4;;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;max_clock_mhz;64;MHz;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;flash_kb;1024;KB;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;ram_kb;256;KB;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;supply_voltage_min_v;1.7;V;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;supply_voltage_max_v;NA;;Nordic Semiconductor_nRF52840.pdf;
+Nordic Semiconductor;nRF52840;gpio_count;48;;Nordic Semiconductor_nRF52840.pdf;2
+Nordic Semiconductor;nRF52840;package;NA;;Nordic Semiconductor_nRF52840.pdf;
+Nordic Semiconductor;nRF52840;operating_temp_max_c;85;°C;Nordic Semiconductor_nRF52840.pdf;971
+Texas Instruments;MSP430G2553;architecture;16-bit RISC;;Texas Instruments_MSP430G2553.pdf;9
+Texas Instruments;MSP430G2553;max_clock_mhz;16;MHz;Texas Instruments_MSP430G2553.pdf;21
+Texas Instruments;MSP430G2553;flash_kb;16;KB;Texas Instruments_MSP430G2553.pdf;2
+Texas Instruments;MSP430G2553;ram_kb;0.5;KB;Texas Instruments_MSP430G2553.pdf;2
+Texas Instruments;MSP430G2553;supply_voltage_min_v;1.8;V;Texas Instruments_MSP430G2553.pdf;21
+Texas Instruments;MSP430G2553;supply_voltage_max_v;3.6;V;Texas Instruments_MSP430G2553.pdf;21
+Texas Instruments;MSP430G2553;gpio_count;24;;Texas Instruments_MSP430G2553.pdf;2
+Texas Instruments;MSP430G2553;package;NA;;Texas Instruments_MSP430G2553.pdf;
+Texas Instruments;MSP430G2553;operating_temp_max_c;85;°C;Texas Instruments_MSP430G2553.pdf;21
