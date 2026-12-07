@@ -2,23 +2,37 @@
 
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 
 import pymupdf
+import pytest
 
 from adapters.sqlite_job_store import SQLiteJobStore
 from agents.sources import SourceRules
 from domain.jobs import JobStatus
 from domain.models import JobState
 from ui.dashboard import (
+    EVAL_MISMATCHES_FILE,
+    EVAL_MODELS_FILE,
+    EVAL_SUMMARY_FILE,
     build_model_rows,
     build_overview,
     build_proof_rows,
+    build_quality,
+    compare_eval_fields,
+    compare_runs,
     display_value,
+    filter_model_rows,
     find_batch_folders,
+    find_eval_folders,
+    format_pct,
+    load_evaluation,
     load_jobs,
+    load_manual_models,
     render_page_png,
     resolve_pdf_path,
+    status_options,
 )
 
 SNIPPET = "Rated AC output power: 5000 W"
@@ -281,3 +295,455 @@ def test_app_renders_a_seeded_batch(monkeypatch, tmp_path: Path) -> None:
     assert metrics["Validated"] == "50%"
     assert metrics["FAILED"] == "1"
     assert metrics["Total tokens"] == "150"
+
+
+# --------------------------------------------------------------- quality helpers
+
+SUMMARY_COLUMNS = (
+    "field",
+    "support",
+    "expected_non_na",
+    "expected_na",
+    "tp",
+    "wrong_values",
+    "fn",
+    "fp",
+    "tn",
+    "precision",
+    "recall",
+    "na_correctness",
+    "page_checked",
+    "page_matches",
+    "page_accuracy",
+    "ocr_warnings",
+    "ocr_notes",
+    "pages_sent",
+    "page_selection_note",
+    "warnings",
+)
+
+MODEL_COLUMNS = (
+    "model_id",
+    "manufacturer",
+    "model",
+    "pdf_file",
+    "status",
+    "error",
+    "llm_model",
+    "cached",
+    "real_tokens_in",
+    "real_tokens_out",
+    "real_latency_s",
+    "warnings",
+    "wrong_values",
+    "page_checked",
+    "page_matches",
+    "page_accuracy",
+    "ocr_warnings",
+    "ocr_notes",
+    "pages_sent",
+    "page_selection_note",
+)
+
+MISMATCH_COLUMNS = (
+    "model_id",
+    "field",
+    "expected",
+    "expected_unit",
+    "predicted",
+    "predicted_unit",
+    "expected_page",
+    "predicted_page",
+)
+
+
+def _summary_row(
+    field: str,
+    *,
+    tp: int = 1,
+    wrong: int = 0,
+    fn: int = 0,
+    fp: int = 0,
+    tn: int = 0,
+    page_checked: int = 2,
+    page_matches: int = 1,
+    precision: str = "",
+    recall: str = "",
+    na_correctness: str = "",
+    page: str = "",
+    warnings: int = 0,
+) -> dict[str, object]:
+    return {
+        "field": field,
+        "support": tp + wrong + fn + fp + tn,
+        "tp": tp,
+        "wrong_values": wrong,
+        "fn": fn,
+        "fp": fp,
+        "tn": tn,
+        "precision": precision,
+        "recall": recall,
+        "na_correctness": na_correctness,
+        "page_checked": page_checked,
+        "page_matches": page_matches,
+        "page_accuracy": page,
+        "warnings": warnings,
+    }
+
+
+def _write_eval_folder(
+    folder: Path,
+    *,
+    summary: list[dict[str, object]],
+    models: list[dict[str, object]] | None = None,
+    mismatches: list[dict[str, object]] | None = None,
+) -> Path:
+    """A small but complete evaluation folder, shaped like ``eval.runner`` output."""
+    folder.mkdir(parents=True)
+
+    def write(name: str, columns: tuple[str, ...], rows: list[dict[str, object]]) -> None:
+        with (folder / name).open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=list(columns),
+                delimiter=";",
+                restval="",
+                extrasaction="ignore",
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+
+    write(EVAL_SUMMARY_FILE, SUMMARY_COLUMNS, summary)
+    write(EVAL_MODELS_FILE, MODEL_COLUMNS, models or [])
+    write(EVAL_MISMATCHES_FILE, MISMATCH_COLUMNS, mismatches or [])
+    return folder
+
+
+def _bare_job(model_id: str, status: JobStatus = JobStatus.PENDING) -> JobState:
+    return JobState(
+        model_id=model_id,
+        manufacturer="Acme",
+        model=model_id.split("__")[-1].upper(),
+        status=status,
+        last_good_status=status,
+    )
+
+
+def _stored_value(field: str, value: object) -> dict[str, object]:
+    if value == "NA":
+        return {"field": field, "value": "NA"}
+    return {
+        "field": field,
+        "value": value,
+        "unit": None,
+        "source_file": "datasheet.pdf",
+        "page": 1,
+        "snippet": "proof",
+        "confidence": 1.0,
+        "verified": True,
+    }
+
+
+def _validation_job(
+    model_id: str,
+    values: dict[str, dict[str, object]],
+    issues: list[dict[str, object]] | None = None,
+) -> JobState:
+    issue_list = list(issues or [])
+    return JobState(
+        model_id=model_id,
+        manufacturer="Acme",
+        model=model_id.split("__")[-1].upper(),
+        status=JobStatus.VALIDATED,
+        last_good_status=JobStatus.VALIDATED,
+        data={
+            "validation": {
+                "values": values,
+                "issues": issue_list,
+                "field_status": {},
+                "warning_count": len(issue_list),
+                "error_count": 0,
+            }
+        },
+    )
+
+
+def _warning(model_id: str, field: str, reason: str) -> dict[str, object]:
+    return {
+        "model_id": model_id,
+        "field": field,
+        "severity": "WARNING",
+        "reason": reason,
+        "value": 1,
+    }
+
+
+def test_quality_coverage_uses_validated_models_only() -> None:
+    jobs = [
+        _validation_job(
+            "acme__one",
+            {"power": _stored_value("power", 5000), "ip": _stored_value("ip", "NA")},
+            [_warning("acme__one", "power", "quoted row has different values")],
+        ),
+        _validation_job(
+            "acme__two",
+            {"power": _stored_value("power", "NA"), "ip": _stored_value("ip", "NA")},
+            [
+                _warning("acme__two", "power", "quoted row has different values"),
+                _warning("acme__two", "ip", "family phrasing"),
+            ],
+        ),
+        _bare_job("acme__failed", JobStatus.FAILED),
+    ]
+
+    quality = build_quality(jobs)
+    assert quality.total_models == 3
+    assert quality.validated_models == 2  # the FAILED model is not a denominator
+    coverage = {item.field: item for item in quality.coverage}
+    assert coverage["power"].non_na == 1
+    assert coverage["power"].coverage == 0.5
+    assert coverage["ip"].non_na == 0
+    assert quality.na_everywhere == ("ip",)
+    assert quality.warning_total == 3
+    assert quality.warnings_by_reason == (
+        ("quoted row has different values", 2),
+        ("family phrasing", 1),
+    )
+    assert quality.warnings_by_model == (("acme__two", 2), ("acme__one", 1))
+
+    empty = build_quality([_bare_job("acme__pending")])
+    assert empty.validated_models == 0
+    assert empty.coverage == ()
+    assert empty.warning_total == 0
+
+
+def test_eval_folder_discovery_loading_and_comparison(tmp_path: Path) -> None:
+    first = _write_eval_folder(
+        tmp_path / "eval_a",
+        summary=[
+            _summary_row("architecture", precision="0.5", recall="1.0", page="0.5"),
+            _summary_row("OVERALL", precision="0.5", recall="1.0", page="0.5"),
+        ],
+        models=[
+            {
+                "model_id": "acme__one",
+                "status": "OK",
+                "pdf_file": "acme.pdf",
+                "warnings": 2,
+                "ocr_notes": "page 9 has no text layer",
+                "pages_sent": "1, 2 (2/9)",
+                "page_selection_note": "pages 7-8 skipped",
+            }
+        ],
+        mismatches=[
+            {
+                "model_id": "acme__one",
+                "field": "architecture",
+                "expected": "RISC",
+                "predicted": "CISC",
+                "expected_page": "3",
+                "predicted_page": "1",
+            }
+        ],
+    )
+    second = _write_eval_folder(
+        tmp_path / "eval_b",
+        summary=[
+            _summary_row("architecture", precision="0.75", recall="0.5", page="1.0"),
+            _summary_row("OVERALL", precision="0.75", recall="0.5", page="1.0"),
+        ],
+    )
+
+    assert find_eval_folders(tmp_path) == [first, second]
+    assert find_eval_folders(tmp_path / "missing") == []
+
+    data = load_evaluation(first)
+    assert [item.field for item in data.fields] == ["architecture", "OVERALL"]
+    assert data.overall.precision == 0.5
+    assert data.overall.page_accuracy == 0.5
+    assert data.models[0].ocr_notes == "page 9 has no text layer"
+    assert data.models[0].page_selection_note == "pages 7-8 skipped"
+    assert data.mismatches[0].expected == "RISC"
+    assert data.mismatches[0].predicted_page == "1"
+    assert format_pct(data.overall.recall) == "100.0%"
+    assert format_pct(None) == "N/A"
+
+    deltas = compare_eval_fields(data, load_evaluation(second))
+    architecture = next(row for row in deltas if row["field"] == "architecture")
+    assert architecture["precision_a"] == 0.5
+    assert architecture["precision_b"] == 0.75
+    assert architecture["precision_delta"] == pytest.approx(0.25)
+    assert architecture["recall_delta"] == pytest.approx(-0.5)
+    assert deltas[-1]["field"] == "OVERALL"  # overall stays last
+
+    with pytest.raises(ValueError, match=EVAL_SUMMARY_FILE):
+        load_evaluation(tmp_path / "missing")
+
+    (tmp_path / "empty_eval").mkdir()
+    (tmp_path / "empty_eval" / EVAL_SUMMARY_FILE).write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="empty"):
+        load_evaluation(tmp_path / "empty_eval")
+
+
+def test_manual_models_file_and_models_status_filter(tmp_path: Path) -> None:
+    path = tmp_path / "manual_models.txt"
+    assert load_manual_models(path) is None  # absent -> the column stays hidden
+
+    path.write_text("", encoding="utf-8")
+    assert load_manual_models(path) == set()
+
+    path.write_text("# comment\n\nacme__one  \nacme__two\n", encoding="utf-8")
+    assert load_manual_models(path) == {"acme__one", "acme__two"}
+
+    jobs = [
+        _bare_job("acme__one", JobStatus.VALIDATED),
+        _bare_job("acme__two", JobStatus.FAILED),
+    ]
+    rows = build_model_rows(jobs, None, manual_ids={"acme__one"})
+    assert {row.model_id: row.supplied_manually for row in rows} == {
+        "acme__one": True,
+        "acme__two": False,
+    }
+    assert all(not row.supplied_manually for row in build_model_rows(jobs, None))
+
+    assert status_options(rows) == ["VALIDATED", "FAILED"]
+    assert [row.model_id for row in filter_model_rows(rows, "All")] == [
+        "acme__one",
+        "acme__two",
+    ]
+    assert [row.model_id for row in filter_model_rows(rows, "FAILED")] == ["acme__two"]
+    assert filter_model_rows(rows, "DOWNLOADED") == []
+
+
+def test_compare_runs_reports_status_differences() -> None:
+    first = [
+        _bare_job("acme__one", JobStatus.VALIDATED),
+        _bare_job("acme__two", JobStatus.FAILED),
+    ]
+    second = [
+        _bare_job("acme__one", JobStatus.FAILED),
+        _bare_job("acme__three", JobStatus.VALIDATED),
+    ]
+    comparison = compare_runs(first, second)
+    assert comparison.first.validated == 1
+    assert comparison.first.failed == 1
+    assert comparison.second.validated == 1
+    assert {
+        item["model_id"]: (item["status_a"], item["status_b"])
+        for item in comparison.status_differences
+    } == {
+        "acme__one": ("VALIDATED", "FAILED"),
+        "acme__three": ("absent", "VALIDATED"),
+        "acme__two": ("FAILED", "absent"),
+    }
+
+    same = compare_runs(first, first)
+    assert same.status_differences == ()
+
+
+# ------------------------------------------------------------ AppTest coverage
+
+
+def test_app_evaluation_tab_reads_a_folder(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    _write_eval_folder(
+        tmp_path / "eval_a",
+        summary=[
+            _summary_row("architecture", precision="0.5", recall="0.5", page="0.5"),
+            _summary_row("OVERALL", precision="0.5", recall="0.5", page="0.5"),
+        ],
+        mismatches=[
+            {
+                "model_id": "acme__one",
+                "field": "architecture",
+                "expected": "RISC",
+                "predicted": "CISC",
+                "expected_page": "3",
+                "predicted_page": "1",
+            }
+        ],
+    )
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert "Evaluation folder" in {box.label for box in app_test.selectbox}
+    metrics = {metric.label: metric.value for metric in app_test.metric}
+    assert metrics["Precision"] == "50.0%"
+    assert metrics["Recall"] == "50.0%"
+    assert metrics["Page accuracy"] == "50.0%"
+
+
+def test_app_compare_tab_with_two_runs_and_two_evaluations(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    _seed_batch(tmp_path / "run_a")
+    _seed_batch(tmp_path / "run_b")
+    for name, precision in (("eval_a", "0.5"), ("eval_b", "0.6")):
+        _write_eval_folder(
+            tmp_path / name,
+            summary=[
+                _summary_row("architecture", precision=precision),
+                _summary_row("OVERALL", precision=precision),
+            ],
+        )
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    labels = {box.label for box in app_test.selectbox}
+    assert {"Run A", "Run B", "Evaluation A", "Evaluation B"} <= labels
+    assert {"Pipeline runs", "Evaluation folders"} <= {h.value for h in app_test.subheader}
+    assert len(app_test.dataframe) >= 2
+
+
+def test_app_models_manual_column_and_status_filter(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    folder, _ = _seed_batch(tmp_path / "batch")
+    (folder / "manual_models.txt").write_text("stmicroelectronics__stm32\n", encoding="utf-8")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert any("Supplied manually" in block.value for block in app_test.markdown)
+    assert "Status filter" in {box.label for box in app_test.selectbox}
+
+    status_box = next(box for box in app_test.selectbox if box.key == "status_filter")
+    status_box.set_value("FAILED").run()
+    assert not app_test.exception
+    assert any("1 of 2 model(s) shown" in caption.value for caption in app_test.caption)
+
+    (folder / "manual_models.txt").write_text("", encoding="utf-8")
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert any("is empty" in info.value for info in app_test.info)
+
+
+def test_app_reports_missing_and_broken_evaluation_folders(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    (tmp_path / "empty_eval").mkdir()
+    (tmp_path / "empty_eval" / EVAL_SUMMARY_FILE).write_text("", encoding="utf-8")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert any("empty" in error.value for error in app_test.error)
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "no_such_folder"))
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert any("not found" in info.value for info in app_test.info)
+
+    empty_base = tmp_path / "empty_base"
+    empty_base.mkdir()
+    monkeypatch.setenv("DATA_DIR", str(empty_base))
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert any("No evaluation folder" in info.value for info in app_test.info)

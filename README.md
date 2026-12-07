@@ -178,24 +178,47 @@ acquisition-only run has no extraction fields or validation issues to report.
 python -m streamlit run ui/dashboard.py
 ```
 
-A read-only view of a persisted batch. The sidebar lists the subfolders of the
-data folder (default `DATA_DIR`, else `data/`) that contain a `jobs.sqlite`;
-each store is opened with `SQLiteJobStore(..., read_only=True)`. No network, no
-LLM, no writes: PDFs are only rendered in memory with PyMuPDF.
+A read-only view of persisted batches and evaluation folders. The sidebar lists
+the subfolders of the data folder (default `DATA_DIR`, else `data/`) that
+contain a `jobs.sqlite`; each store is opened with
+`SQLiteJobStore(..., read_only=True)`. No network, no LLM, no writes: PDFs are
+only rendered in memory with PyMuPDF.
 
 - **Overview**: models, % VALIDATED, FAILED, warning/error counts, total tokens,
   total measured time, a bar chart of statuses, and latency per step.
 - **Models**: one row per model with status, attempts, source host tagged
   `official` or `aggregator` from `config/sources.yaml`, PDF path and a
-  truncated failure reason; the full text is in an expander.
+  truncated failure reason; the full text is in an expander. A **Status filter**
+  keeps only one job status (or `All`). If `data/<run>/manual_models.txt` exists,
+  an extra **Supplied manually** column marks the model ids listed in it (one id
+  per line, `#` comments and blank lines ignored); the file is optional and the
+  column is hidden when it is absent.
+- **Quality**: per-field coverage = non-NA values / **validated models**, never
+  divided by the whole batch (FAILED and NOT_FOUND models cannot carry values),
+  shown as a bar chart and a table. Validation warnings are grouped by reason
+  and by model, and fields that are `NA` in every validated model are listed.
 - **Proof**: pick a model, inspect its field table (value, unit, page, snippet,
   status, reason) and see the cited page rendered with the snippet highlighted
   (`page.search_for`).
+- **Evaluation**: pick any subfolder of the data folder that contains
+  `eval_summary.csv` and read the files written by `eval/runner`
+  (`eval_summary.csv`, `eval_models.csv`, `eval_mismatches.csv`). Shows overall
+  precision, recall, NA correctness and page accuracy, the per-field table, the
+  wrong values (expected, predicted, expected and predicted pages), and the OCR
+  and page-selection warnings. Without such a folder it says so.
+- **Compare**: two independent comparisons. (a) Two pipeline runs (folders with
+  `jobs.sqlite`): validated rate, failed models, warnings, errors, tokens and
+  measured time side by side, plus the models whose status differs (a model
+  missing from one run counts as `absent`). (b) Two evaluation folders: metric
+  deltas per field (precision, recall, NA correctness, page accuracy, warnings
+  and wrong values), for example `data/eval_mcu10_draftkey` against
+  `data/eval_mcu10_v2`.
 
-Missing or empty folders, stores without jobs, missing PDFs, out-of-range pages
+Missing or empty folders, stores without jobs, missing or empty
+`manual_models.txt`, missing evaluation files, missing PDFs, out-of-range pages
 and snippets that are not on the page all show a message instead of a
-traceback. Tests (`tests/test_dashboard.py`) run offline against a temporary
-job store and a small generated PDF.
+traceback. Tests (`tests/test_dashboard.py`) run offline against temporary job
+stores, generated PDFs and small generated evaluation folders.
 
 ## Status
 
