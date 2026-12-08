@@ -184,21 +184,32 @@ contain a `jobs.sqlite`; each store is opened with
 `SQLiteJobStore(..., read_only=True)`. No network, no LLM, no writes: PDFs are
 only rendered in memory with PyMuPDF.
 
+- **French by default**: select **English** using **Langue** in the sidebar.
+  Labels, table headers, chart axes and status badges share one translation
+  dictionary; stored quotations, validation reasons and model/field identifiers
+  remain verbatim evidence.
+- **Jury-friendly presentation**: wide layout, bordered KPI cards, green/orange/
+  red/grey status badges and a light theme in `.streamlit/config.toml`.
+  `client.toolbarMode = "minimal"` hides the deployment toolbar button.
+  The sidebar selects `final_mcu30` by default when available.
 - **Overview**: models, % VALIDATED, FAILED, warning/error counts, total tokens,
   total measured time, a bar chart of statuses, and latency per step.
-- **Models**: one row per model with status, attempts, source host tagged
-  `official` or `aggregator` from `config/sources.yaml`, PDF path and a
-  truncated failure reason; the full text is in an expander. A **Status filter**
-  keeps only one job status (or `All`). If `data/<run>/manual_models.txt` exists,
-  an extra **Supplied manually** column marks the model ids listed in it (one id
-  per line, `#` comments and blank lines ignored); the file is optional and the
-  column is hidden when it is absent.
+- **Models**: one row per model with translated status badges; attempts are
+  hidden when all are zero. Source hosts carry an official / aggregator / other
+  badge from `config/sources.yaml`. For ids in `data/<run>/manual_models.txt`,
+  **fourni manuellement** replaces the stored host and source classification:
+  that URL was a failed candidate, not the provenance of the supplied PDF.
+  The optional file has one id per line (`#` comments and blank lines ignored).
+  Only the PDF filename is shown; hover to see its full path. Full failure
+  reasons remain in expanders. **Filtrer par statut** selects one status or all.
 - **Quality**: per-field coverage = non-NA values / **validated models**, never
   divided by the whole batch (FAILED and NOT_FOUND models cannot carry values),
-  shown as a bar chart and a table. Validation warnings are grouped by reason
+  shown as a bar chart and a table with an explicit denominator caption
+  (N validated models out of M). Validation warnings are grouped by reason
   and by model, and fields that are `NA` in every validated model are listed.
 - **Proof**: pick a model, inspect its field table (value, unit, page, snippet,
-  status, reason) and see the cited page rendered with the snippet highlighted
+  status, reason) with long snippets and reasons wrapped without truncation,
+  and see the cited page rendered with the snippet highlighted
   (`page.search_for`).
 - **Evaluation**: pick any subfolder of the data folder that contains
   `eval_summary.csv` and read the files written by `eval/runner`
@@ -213,6 +224,8 @@ only rendered in memory with PyMuPDF.
   deltas per field (precision, recall, NA correctness, page accuracy, warnings
   and wrong values), for example `data/eval_mcu10_draftkey` against
   `data/eval_mcu10_v2`.
+  Run A defaults to `baseline_mcu30` and B to `final_mcu30` when available.
+  A caption cautions that different model counts are not like-for-like.
 
 Missing or empty folders, stores without jobs, missing or empty
 `manual_models.txt`, missing evaluation files, missing PDFs, out-of-range pages
