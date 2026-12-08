@@ -294,23 +294,23 @@ def test_app_renders_a_seeded_batch(monkeypatch, tmp_path: Path) -> None:
     assert not app_test.exception
     assert app_test.title[0].value == "Tableau de bord des fiches techniques"
     metrics = {metric.label: metric.value for metric in app_test.metric}
-    assert metrics["Modèles"] == "2"
-    assert metrics["Validé"] == "50%"
+    assert metrics["Modèles soumis"] == "2"
+    assert metrics["Validés"] == "1 (50.0%)"
     assert metrics["Échec"] == "1"
-    assert metrics["Jetons totaux"] == "150"
+    assert metrics["Jetons enregistrés"] == "150"
+    assert "Couverture globale" in metrics
+    assert "Valeurs signalées" in metrics
+    assert "Signalements de validation" in metrics
     charts = [json.loads(chart.proto.spec) for chart in app_test.get("vega_lite_chart")]
-    status_chart = charts[0]["encoding"]
-    assert status_chart["x"]["title"] == "Statut"
-    assert status_chart["y"]["title"] == "Modèles"
-    assert status_chart["color"]["scale"]["range"] == [
-        "#475569",
-        "#b45309",
-        "#b45309",
-        "#b45309",
+    status_chart = charts[0]
+    # Horizontal bars: statuses on the y axis, only statuses that occur, with labels.
+    assert status_chart["encoding"]["x"]["title"] == "Modèles"
+    assert status_chart["encoding"]["y"]["field"] == "label"
+    assert status_chart["layer"][0]["encoding"]["color"]["scale"]["range"] == [
         "#047857",
         "#b91c1c",
-        "#475569",
     ]
+    assert status_chart["layer"][1]["mark"]["type"] == "text"
     app_test.selectbox(key="proof_model").set_value("stmicroelectronics__stm32").run()
     assert not app_test.exception
     assert len(app_test.get("image")) == 1  # cited PDF page remains visible
@@ -719,7 +719,28 @@ def test_app_compare_tab_with_two_runs_and_two_evaluations(monkeypatch, tmp_path
     assert {"Exécutions du pipeline", "Dossiers d’évaluation"} <= {
         h.value for h in app_test.subheader
     }
-    assert len(app_test.dataframe) >= 2
+    # Tables are escaped HTML (st.dataframe needs pandas in a live server).
+    assert len(app_test.dataframe) == 0
+    tables = [b.value for b in app_test.markdown if 'class="dash-table"' in b.value]
+    assert any("<th>Indicateur</th>" in t for t in tables)  # run comparison
+    assert any("Δ Précision" in t for t in tables)  # evaluation comparison
+
+
+def test_html_table_escapes_and_aligns_numbers() -> None:
+    from ui.dashboard import _html_table
+
+    class _Sink:
+        def __init__(self) -> None:
+            self.body = ""
+
+        def markdown(self, body: str, **_: object) -> None:
+            self.body = body
+
+    sink = _Sink()
+    _html_table(sink, [{"<a>": "<b>", "n": 3, "f": 0.5}, {"<a>": None, "n": 4}])
+    assert "<th>&lt;a&gt;</th>" in sink.body and "<td>&lt;b&gt;</td>" in sink.body
+    assert '<td style="text-align:right">3</td>' in sink.body
+    assert "<td>—</td>" in sink.body  # missing value
 
 
 def test_app_models_manual_column_and_status_filter(monkeypatch, tmp_path: Path) -> None:
@@ -797,8 +818,8 @@ def test_app_english_switch_and_back(monkeypatch, tmp_path: Path) -> None:
         "Compare",
     ]
     metrics = {metric.label: metric.value for metric in app_test.metric}
-    assert metrics["Models"] == "2"
-    assert metrics["Validated"] == "50%"
+    assert metrics["Submitted models"] == "2"
+    assert metrics["Validated"] == "1 (50.0%)"
     assert metrics["Failed"] == "1"
     assert "Status filter" in {box.label for box in app_test.selectbox}
     table = next(block.value for block in app_test.markdown if "<th>Model</th>" in block.value)
@@ -880,7 +901,8 @@ def test_app_wrapped_proof_and_zero_attempts(monkeypatch, tmp_path: Path) -> Non
     assert quote.replace("&", "&amp;") in proof
     assert "<unsafe>" not in proof
     assert any(
-        "white-space: pre-wrap" in b.value and "overflow-wrap: anywhere" in b.value
+        # Long text wraps between words, never inside a word.
+        "white-space: pre-wrap" in b.value and "word-break: normal" in b.value
         for b in app_test.markdown
     )
 
@@ -895,3 +917,123 @@ def test_translation_dictionary_covers_statuses_and_theme() -> None:
     theme = tomllib.loads(config.read_text(encoding="utf-8"))
     assert theme["client"]["toolbarMode"] == "minimal"
     assert theme["theme"]["base"] == "light"
+
+
+# ------------------------------------------------------- presentation additions
+
+
+def _job(model_id: str, status: JobStatus, data: dict[str, object]) -> JobState:
+    return JobState(
+        model_id=model_id,
+        manufacturer="M",
+        model=model_id,
+        status=status,
+        last_good_status=status,
+        data=data,
+    )
+
+
+def test_overview_counts_values_flags_and_records(tmp_path: Path) -> None:
+    data = _validated_data("m__a", tmp_path / "a.pdf")
+    validation = data["validation"]
+    validation["values"]["other"] = {"field": "other", "value": "NA"}
+    # A second issue on the same field: 2 records, still 1 flagged value.
+    validation["issues"].append({**validation["issues"][0], "reason": "second"})
+    validation["issues"].append({"model_id": "m__a", "field": None, "severity": "WARNING"})
+    jobs = [
+        _job("m__a", JobStatus.VALIDATED, data),
+        _job("m__b", JobStatus.FAILED, {}),
+    ]
+    overview = build_overview(jobs)
+    assert (overview.non_na_values, overview.value_slots) == (1, 2)
+    assert overview.flagged_warning_values == 1  # model-level issue has no field
+    assert overview.warning_records == 3
+    assert overview.error_records == 0
+
+
+def test_acquisition_separates_automatic_manual_and_missing(tmp_path: Path) -> None:
+    from ui.dashboard import build_acquisition
+
+    shared = {"pdf_path": "x.pdf", "sha256": "abc"}
+    jobs = [
+        _job("auto", JobStatus.VALIDATED, {"pdf_path": "a.pdf", "sha256": "1"}),
+        _job("hand1", JobStatus.VALIDATED, dict(shared)),
+        _job("hand2", JobStatus.VALIDATED, dict(shared)),
+        _job("none", JobStatus.FAILED, {}),
+    ]
+    acquisition = build_acquisition(jobs, {"hand1", "hand2"})
+    assert acquisition.automatic == ("auto",)
+    assert acquisition.manual == ("hand1", "hand2")
+    assert acquisition.not_acquired == ("none",)
+    assert acquisition.shared_pdfs == (("hand1", "hand2"),)
+
+
+def test_reason_and_field_labels_translate_for_display_only() -> None:
+    from ui.dashboard import field_label, translate_reason
+
+    raw = "quote contains family/ceiling phrasing ('up to'); verify value applies to target model"
+    assert translate_reason(raw, language="fr").startswith("La citation contient")
+    assert "('up to')" in translate_reason(raw, language="fr")
+    assert translate_reason(raw, language="en") == raw
+    assert translate_reason("unknown text", language="fr") == "unknown text"
+    assert field_label("max_clock_mhz", language="fr") == "Fréquence max (MHz)"
+    assert field_label("rated_ac_power", language="fr") == "rated_ac_power"
+
+
+def test_arrow_table_never_needs_pandas() -> None:
+    from ui.dashboard import arrow_table
+
+    table = arrow_table([{"a": 1, "b": "x"}, {"a": "—", "b": None}])
+    assert table.column_names == ["a", "b"]
+    assert table.column("a").to_pylist() == ["1", "—"]  # mixed types become text
+
+
+def _write_eval(folder: Path) -> None:
+    folder.mkdir()
+    header = "field;support;tp;wrong_values;fn;fp;tn;page_checked;page_matches"
+    (folder / "eval_summary.csv").write_text(
+        f"{header}\nOVERALL;90;27;6;43;6;8;33;17\n", encoding="utf-8"
+    )
+    rows = ["model_id;field;expected;predicted"]
+    rows += [f"m{i};architecture;long {i};short {i}" for i in range(5)]
+    rows.append("m9;gpio_count;30;36")
+    (folder / "eval_mismatches.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def test_supplement_scores_match_annex_and_require_matching_files(tmp_path: Path) -> None:
+    import yaml
+
+    from ui.dashboard import load_supplement
+
+    folder = tmp_path / "eval_mcu10_v2"
+    _write_eval(folder)
+    config = {
+        "evaluations": {
+            "eval_mcu10_v2": {
+                "source": "annex",
+                "ambiguous_cells": [{"runner_class": "fp"}] * 3 + [{"runner_class": "tn"}] * 3,
+                "accepted_mismatches": [
+                    {"model_id": f"m{i}", "field": "architecture"} for i in range(5)
+                ],
+            }
+        }
+    }
+    path = tmp_path / "supplement.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    supplement = load_supplement(load_evaluation(folder), path)
+    assert supplement is not None
+    assert supplement.strict_excluded.precision == (27, 36)  # 75.0 %
+    assert supplement.semantic_excluded.precision == (32, 36)  # 88.9 %
+    assert supplement.semantic_excluded.recall == (32, 76)  # 42.1 %
+    assert supplement.strict_excluded.na_correctness == (5, 8)
+    assert [m.field for m in supplement.remaining_mismatches] == ["gpio_count"]
+
+    # Unlisted folder, or a decision absent from the runner files: nothing shown.
+    other = tmp_path / "eval_other"
+    _write_eval(other)
+    assert load_supplement(load_evaluation(other), path) is None
+    config["evaluations"]["eval_mcu10_v2"]["accepted_mismatches"].append(
+        {"model_id": "zz", "field": "architecture"}
+    )
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert load_supplement(load_evaluation(folder), path) is None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -255,3 +256,20 @@ def test_real_tesseract_reads_image_only_pdf(tmp_path: Path):
     recognized = ocr.ocr_page(pdf, 1, languages=("eng",))
     assert "5000" in recognized
     assert "SunMax" in recognized or "Acme" in recognized
+
+
+def test_unimportable_pytesseract_makes_ocr_unavailable_not_a_crash(tmp_path: Path):
+    """A blocked pandas DLL inside pytesseract must not break importers of the adapter."""
+    from adapters.ocr_tesseract import OCRError, TesseractOCRProvider
+
+    provider = TesseractOCRProvider(tesseract_cmd=sys.executable)  # any existing file
+    blocked = OCRError("pytesseract could not be imported: DLL load failed")
+    with patch("adapters.ocr_tesseract.load_pytesseract", side_effect=blocked):
+        assert provider.is_available() is False
+        pdf = tmp_path / "one.pdf"
+        doc = pymupdf.open()
+        doc.new_page()
+        doc.save(pdf)
+        doc.close()
+        with pytest.raises(OCRError, match="could not be imported"):
+            provider.ocr_page(pdf, 1)

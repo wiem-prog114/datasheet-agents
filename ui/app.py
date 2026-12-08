@@ -879,9 +879,32 @@ def main() -> None:
             for table_name, table_rows in report["tables"].items():
                 st.subheader(table_name)
                 if table_rows:
-                    st.dataframe(table_rows, use_container_width=True, hide_index=True)
+                    # Escaped HTML instead of st.dataframe: in a live server
+                    # st.dataframe loads pandas, blocked on some Windows hosts.
+                    st.markdown(rows_to_html_table(table_rows), unsafe_allow_html=True)
                 else:
                     st.caption("Table vide.")
+
+
+def rows_to_html_table(rows: list[dict[str, Any]]) -> str:
+    """Escaped HTML table for a list of row dicts (no pandas needed)."""
+    columns: list[str] = []
+    for row in rows:
+        columns.extend(str(key) for key in row if str(key) not in columns)
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = "".join(
+        "<tr>"
+        + "".join(
+            f"<td>{html.escape('' if row.get(c) is None else str(row.get(c)))}</td>"
+            for c in columns
+        )
+        + "</tr>"
+        for row in rows
+    )
+    return (
+        '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">'
+        f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+    )
 
 
 if __name__ == "__main__":

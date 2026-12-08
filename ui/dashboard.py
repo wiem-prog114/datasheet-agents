@@ -24,6 +24,7 @@ from __future__ import annotations
 import csv
 import html
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -122,7 +123,7 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
     "NOT_FOUND": ("Introuvable", "Not found"),
     "WARNING": ("Avertissement", "Warning"),
     "ERROR": ("Erreur", "Error"),
-    "OK": ("Vérifié", "Verified"),
+    "OK": ("Citation vérifiée", "Verified quote"),
     "NA": ("Non disponible", "Not available"),
     "absent": ("Absent", "Absent"),
     "official": ("officiel", "official"),
@@ -133,7 +134,7 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
     "All": ("Tous", "All"),
     "warnings": ("Avertissements", "Warnings"),
     "errors": ("Erreurs", "Errors"),
-    "tokens": ("Jetons totaux", "Total tokens"),
+    "tokens": ("Jetons enregistrés", "Recorded tokens"),
     "time_caption": (
         "Temps mesuré : {seconds:.2f} s · {validated} modèles validés sur {total}.",
         "Measured time: {seconds:.2f} s · {validated} of {total} models validated.",
@@ -278,7 +279,191 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
         "Stored snippet not found on this page: shown without highlight.",
     ),
     "unmeasurable": ("N/A", "N/A"),
+    # --- presentation additions -------------------------------------------------
+    "submitted": ("Modèles soumis", "Submitted models"),
+    "validated_n": ("Validés", "Validated"),
+    "non_na_values": ("Valeurs extraites (non NA)", "Extracted values (non-NA)"),
+    "overall_coverage": ("Couverture globale", "Overall coverage"),
+    "flagged_values": ("Valeurs signalées", "Flagged values"),
+    "warning_records": ("Signalements de validation", "Validation warning records"),
+    "error_issues": ("Problèmes ERROR", "ERROR issues"),
+    "overview_notes": (
+        "« Validé » signifie que l’étape de validation s’est terminée, pas que chaque valeur "
+        "extraite est juste. Couverture = valeurs non NA / ({validated} modèles validés × "
+        "champs). Valeurs signalées = couples modèle–champ distincts avec au moins un "
+        "avertissement ; une valeur peut porter plusieurs signalements. Jetons enregistrés : "
+        "une réponse servie par le cache conserve le nombre de jetons de l’appel d’origine ; "
+        "ce total n’est donc pas la consommation réelle de l’API lors de cette exécution.",
+        "“Validated” means the validation stage completed, not that every extracted value is "
+        "correct. Coverage = non-NA values / ({validated} validated models × fields). Flagged "
+        "values = distinct model–field pairs with at least one warning; one value can carry "
+        "several warning records. Recorded tokens: a cached response keeps the token counts "
+        "of its original call, so this total is not the fresh API usage of this run.",
+    ),
+    "acquisition": ("Acquisition des documents", "Document acquisition"),
+    "auto_retained": ("Acquisition automatique retenue", "Automatic acquisition retained"),
+    "manual_supplied": ("Fournis manuellement", "Supplied manually"),
+    "not_acquired": ("Non acquis", "Not acquired"),
+    "acquisition_notes": (
+        "Automatique retenue : PDF obtenu par la recherche et le téléchargement automatiques, "
+        "puis conservé. Cela ne prouve pas qu’il s’agit de la bonne fiche technique : "
+        "l’identité des documents a été contrôlée à la main (pages de titre). Un domaine "
+        "officiel ne garantit pas le bon document. Fournis manuellement : modèles listés dans "
+        "manual_models.txt. La provenance des PDF réutilisés depuis le disque (fichiers "
+        "issus d’essais antérieurs) n’est pas entièrement vérifiée. Provenance détaillée : "
+        "docs/results/final2_analysis.md.",
+        "Automatic retained: PDF obtained by automatic search and download, then kept. This "
+        "does not prove it is the right datasheet: document identity was checked by hand "
+        "(title pages). An official domain does not guarantee the right document. Supplied "
+        "manually: models listed in manual_models.txt. The provenance of PDFs reused from "
+        "disk (files from earlier trials) is not fully verified. Detailed provenance: "
+        "docs/results/final2_analysis.md.",
+    ),
+    "document_caveats": ("Réserves sur l’identité des documents", "Document identity caveats"),
+    "shared_pdf": ("PDF partagé (même SHA-256) : {models}", "Shared PDF (same SHA-256): {models}"),
+    "no_caveats": ("Aucune réserve enregistrée.", "No caveat recorded."),
+    "latency_table": ("Détail des latences", "Latency details"),
+    "outdated": ("{name} (obsolète)", "{name} (outdated)"),
+    "official_results": (
+        "Résultats officiels du programme d’évaluation (stricts)",
+        "Official strict evaluation-runner results",
+    ),
+    "official_caption": (
+        "Sortie de eval/runner.py sans modification ({name}). Précision {p} · Rappel {r} · "
+        "Exactitude des NA {n} · Pages {pg}.",
+        "eval/runner.py output, unchanged ({name}). Precision {p} · Recall {r} · "
+        "NA correctness {n} · Pages {pg}.",
+    ),
+    "supplementary": (
+        "Calculs complémentaires (manuels, hors programme d’évaluation)",
+        "Supplementary manual calculations (not runner output)",
+    ),
+    "supplementary_caption": (
+        "Calculés à la main à partir des comptages du programme ; décisions documentées dans "
+        "{source}. Ils ne remplacent pas les résultats officiels.",
+        "Hand-calculated from the runner counts; decisions documented in {source}. They do not "
+        "replace the official results.",
+    ),
+    "calc": ("Calcul", "Calculation"),
+    "strict_excluded": (
+        "Strict, cellules ambiguës exclues",
+        "Strict, ambiguous cells excluded",
+    ),
+    "semantic_excluded": (
+        "Correspondance sémantique, cellules ambiguës exclues",
+        "Semantic matching, ambiguous cells excluded",
+    ),
+    "accepted_title": (
+        "Formulations d’architecture acceptées ({count})",
+        "Accepted architecture formulations ({count})",
+    ),
+    "remaining_errors": (
+        "Restent comptés comme erreurs : {mismatches} valeur(s) fausse(s) non reclassée(s) "
+        "et {fp} faux positif(s) hors cellules ambiguës.",
+        "Still counted as errors: {mismatches} wrong value(s) not reclassified and {fp} "
+        "false positive(s) outside the ambiguous cells.",
+    ),
+    "ambiguous_note": (
+        "Cellules ambiguës exclues : {count} (référence NA, plusieurs valeurs valables). "
+        "Leur classement par le programme est déduit des agrégats.",
+        "Ambiguous cells excluded: {count} (reference NA, several valid values). Their runner "
+        "classification is inferred from aggregates.",
+    ),
+    "decision": ("Décision", "Decision"),
+    "genuine_title": (
+        "Valeurs fausses non reclassées ({count})",
+        "Wrong values not reclassified ({count})",
+    ),
+    "accepted": ("acceptée", "accepted"),
+    "genuine_error": ("erreur réelle", "genuine error"),
+    "justification": ("Justification", "Justification"),
+    "details": ("Détails : OCR et sélection des pages", "Details: OCR and page selection"),
+    "evidence_card": ("Valeur inspectée", "Inspected value"),
+    "raw_field": ("identifiant : {field}", "identifier: {field}"),
+    "quote_original": (
+        "Citation (langue d’origine du PDF)",
+        "Quote (original PDF language)",
+    ),
 }
+
+# Readable field labels for the microcontroller profile; unknown fields keep their id.
+FIELD_LABELS: dict[str, tuple[str, str]] = {
+    "architecture": ("Architecture", "Architecture"),
+    "max_clock_mhz": ("Fréquence max (MHz)", "Max clock (MHz)"),
+    "flash_kb": ("Mémoire flash (Ko)", "Flash memory (KB)"),
+    "ram_kb": ("RAM (Ko)", "RAM (KB)"),
+    "supply_voltage_min_v": ("Tension d’alimentation min (V)", "Min supply voltage (V)"),
+    "supply_voltage_max_v": ("Tension d’alimentation max (V)", "Max supply voltage (V)"),
+    "gpio_count": ("Nombre de GPIO", "GPIO count"),
+    "package": ("Boîtier", "Package"),
+    "operating_temp_max_c": ("Température max (°C)", "Max operating temp (°C)"),
+}
+
+# Known validation messages (agents/validation.py), translated at display time only.
+_REASON_PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
+    (
+        re.compile(
+            r"quoted row has different values across columns; "
+            r"manual review needed to confirm model column"
+        ),
+        "la ligne citée contient des valeurs différentes selon les colonnes ; "
+        "vérifier manuellement la colonne du modèle",
+    ),
+    (
+        re.compile(
+            r"quote contains family/ceiling phrasing \(([^)]*)\); "
+            r"verify value applies to target model"
+        ),
+        r"la citation contient une formule de famille ou de plafond (\1) ; "
+        r"vérifier que la valeur s’applique au modèle",
+    ),
+    (
+        re.compile(r"target model tokens not found in PDF: (.*)"),
+        r"référence exacte du modèle absente du PDF : \1",
+    ),
+    (
+        re.compile(
+            r"page (\d+) has no text layer and OCR (is unavailable|failed \((.*?)\)|returned no "
+            r"text); NA values may reflect unreadable scanned content"
+        ),
+        lambda m: (
+            f"page {m.group(1)} sans couche de texte et OCR "
+            + (
+                "indisponible"
+                if m.group(2) == "is unavailable"
+                else "sans texte"
+                if m.group(2) == "returned no text"
+                else f"en échec ({m.group(3)})"
+            )
+            + " ; les NA peuvent venir d’un contenu scanné illisible"
+        ),
+    ),
+    (
+        re.compile(r"extracted from OCR page (\d+); manual review needed"),
+        r"valeur extraite d’une page OCR (\1) ; relecture manuelle nécessaire",
+    ),
+)
+
+# Document-identity caveats documented in docs/results/final2_analysis.md (manual
+# title-page check); shown only for the models present in the selected batch.
+DOCUMENT_NOTES: dict[str, tuple[str, str]] = {
+    "espressif__esp32-s2": (
+        "document du module ESP32-S2-SOLO (34 p.), pas la fiche de la puce",
+        "ESP32-S2-SOLO module datasheet (34 p.), not the chip datasheet",
+    ),
+    "stmicroelectronics__stm32f030f4p6": (
+        "fiche de famille DS9773 : la référence exacte n’y figure pas",
+        "family datasheet DS9773: the exact part number is absent",
+    ),
+}
+
+# Presentation defaults (each falls back gracefully when the folder is absent).
+DEFAULT_BATCHES = ("final2_mcu30", "final_mcu30")
+DEFAULT_EVAL = "eval_mcu10_v2"
+DEFAULT_EVAL_PAIR = ("eval_mcu10_draftkey", "eval_mcu10_v2")
+OUTDATED_EVALS = frozenset({"eval_mcu10_final"})
+PROOF_DEFAULT = ("stmicroelectronics__stm32f103c8", "max_clock_mhz")
+SUPPLEMENT_PATH = Path(__file__).resolve().parents[1] / "config" / "eval_supplement.yaml"
 
 STATUS_COLOURS = {
     "VALIDATED": "green",
@@ -303,6 +488,53 @@ def tr(key: str, *, language: str | None = None, **values: object) -> str:
 
         language = st.session_state.get("language", "fr")
     return TRANSLATIONS[key][1 if language == "en" else 0].format(**values)
+
+
+def _lang(language: str | None) -> str:
+    if language is not None:
+        return language
+    import streamlit as st
+
+    return st.session_state.get("language", "fr")
+
+
+def field_label(name: str, *, language: str | None = None) -> str:
+    """Readable label for a schema field; unknown fields keep their raw identifier."""
+    if name.upper() == "OVERALL":
+        return tr("OVERALL", language=language)
+    pair = FIELD_LABELS.get(name)
+    if pair is None:
+        return name
+    return pair[1 if _lang(language) == "en" else 0]
+
+
+def translate_reason(reason: str, *, language: str | None = None) -> str:
+    """French display of known validation messages; stored text is never modified."""
+    if not reason or _lang(language) == "en":
+        return reason
+    text = reason
+    for pattern, replacement in _REASON_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text[:1].upper() + text[1:] if text != reason else text
+
+
+def pct_status(count: int, total: int) -> str:
+    """``"29 (96.7%)"`` for a status bar label."""
+    return f"{count} ({count / total:.1%})" if total else str(count)
+
+
+def eval_display_name(path: Path, *, language: str | None = None) -> str:
+    """Folder name, flagged when the evaluation is known to be outdated."""
+    if path.name in OUTDATED_EVALS:
+        return tr("outdated", language=language, name=path.name)
+    return path.name
+
+
+def pct_text(num: int, den: int) -> str:
+    """``"54.4% (142/261)"``; ``N/A`` when the denominator is zero."""
+    if den <= 0:
+        return TRANSLATIONS["unmeasurable"][0]
+    return f"{num / den:.1%} ({num}/{den})"
 
 
 # Files written by ``eval.runner.export_report`` (semicolon-separated CSV).
@@ -424,6 +656,15 @@ class Overview:
     status_counts: dict[str, int]
     step_totals: dict[str, float]
     step_counts: dict[str, int]
+    # Post-validation values: non-NA count over (validated models x fields).
+    non_na_values: int = 0
+    value_slots: int = 0
+    # Distinct (model, field) pairs with at least one WARNING / ERROR issue.
+    flagged_warning_values: int = 0
+    flagged_error_values: int = 0
+    # Individual issue records (one value may carry several).
+    warning_records: int = 0
+    error_records: int = 0
 
     @property
     def step_means(self) -> dict[str, float]:
@@ -442,11 +683,27 @@ def build_overview(jobs: list[JobState]) -> Overview:
     tokens = 0
     step_totals = dict.fromkeys(STEP_LATENCY_KEYS, 0.0)
     step_counts = dict.fromkeys(STEP_LATENCY_KEYS, 0)
+    non_na = slots = 0
+    flagged: dict[str, set[tuple[str, str]]] = {"WARNING": set(), "ERROR": set()}
+    records: Counter[str] = Counter()
     for job in jobs:
         validation = job.data.get("validation")
         if isinstance(validation, dict):
             warning_count += _as_int(validation.get("warning_count"))
             error_count += _as_int(validation.get("error_count"))
+            values = validation.get("values")
+            if isinstance(values, dict):
+                for entry in values.values():
+                    slots += 1
+                    value = entry.get("value") if isinstance(entry, dict) else entry
+                    non_na += value not in (None, NA)
+            for issue in validation.get("issues", []) or []:
+                if not isinstance(issue, dict):
+                    continue
+                severity = str(issue.get("severity", "")).upper()
+                records[severity] += 1
+                if severity in flagged and issue.get("field"):
+                    flagged[severity].add((job.model_id, str(issue["field"])))
         tokens += _as_int(job.data.get("extraction_tokens_in"))
         tokens += _as_int(job.data.get("extraction_tokens_out"))
         tokens += _as_int(job.data.get("search_llm_tokens"))
@@ -470,6 +727,58 @@ def build_overview(jobs: list[JobState]) -> Overview:
         status_counts=status_counts,
         step_totals=step_totals,
         step_counts=step_counts,
+        non_na_values=non_na,
+        value_slots=slots,
+        flagged_warning_values=len(flagged["WARNING"]),
+        flagged_error_values=len(flagged["ERROR"]),
+        warning_records=records["WARNING"],
+        error_records=records["ERROR"],
+    )
+
+
+@dataclass(frozen=True)
+class Acquisition:
+    """Where each batch PDF came from, from stored metadata plus manual_models.txt.
+
+    ``automatic`` means "obtained by the automatic search/download and kept"; it
+    says nothing about whether the document is the right datasheet.
+    """
+
+    automatic: tuple[str, ...]
+    manual: tuple[str, ...]
+    not_acquired: tuple[str, ...]
+    shared_pdfs: tuple[tuple[str, ...], ...]
+    identity_warnings: tuple[tuple[str, str], ...]
+
+
+def build_acquisition(jobs: list[JobState], manual_ids: set[str] | None) -> Acquisition:
+    manual_ids = manual_ids or set()
+    automatic: list[str] = []
+    manual: list[str] = []
+    missing: list[str] = []
+    by_hash: dict[str, list[str]] = {}
+    identity: list[tuple[str, str]] = []
+    for job in jobs:
+        if not job.data.get("pdf_path"):
+            missing.append(job.model_id)
+        elif job.model_id in manual_ids:
+            manual.append(job.model_id)
+        else:
+            automatic.append(job.model_id)
+        sha = job.data.get("sha256")
+        if sha:
+            by_hash.setdefault(str(sha), []).append(job.model_id)
+        validation = job.data.get("validation")
+        if isinstance(validation, dict):
+            for issue in validation.get("issues", []) or []:
+                if isinstance(issue, dict) and not issue.get("field"):
+                    identity.append((job.model_id, str(issue.get("reason") or "")))
+    return Acquisition(
+        automatic=tuple(automatic),
+        manual=tuple(manual),
+        not_acquired=tuple(missing),
+        shared_pdfs=tuple(tuple(ids) for ids in by_hash.values() if len(ids) > 1),
+        identity_warnings=tuple(identity),
     )
 
 
@@ -911,6 +1220,101 @@ def compare_eval_fields(first: EvaluationData, second: EvaluationData) -> list[d
 
 
 @dataclass(frozen=True)
+class ScoreLine:
+    """Hand-calculated score from adjusted runner counts (never runner output)."""
+
+    tp: int
+    wrong: int
+    fn: int
+    fp: int
+    tn: int
+
+    @property
+    def precision(self) -> tuple[int, int]:
+        return self.tp, self.tp + self.wrong + self.fp
+
+    @property
+    def recall(self) -> tuple[int, int]:
+        return self.tp, self.tp + self.wrong + self.fn
+
+    @property
+    def na_correctness(self) -> tuple[int, int]:
+        return self.tn, self.tn + self.fp
+
+
+@dataclass(frozen=True)
+class Supplement:
+    """Supplementary scores for one evaluation, built from ``config/eval_supplement.yaml``."""
+
+    source: str
+    ambiguous_count: int
+    accepted: tuple[dict[str, str], ...]
+    strict_excluded: ScoreLine
+    semantic_excluded: ScoreLine
+    remaining_mismatches: tuple[EvalMismatch, ...]
+
+
+def load_supplement(data: EvaluationData, path: Path = SUPPLEMENT_PATH) -> Supplement | None:
+    """Supplementary scores, only when the decision file covers this evaluation.
+
+    Returns ``None`` (nothing displayed) when the file is missing or invalid, the
+    folder is not listed, or the listed decisions do not match the runner files
+    (an accepted mismatch absent from ``eval_mismatches.csv``, or more excluded
+    cells than the runner counted).
+    """
+    try:
+        import yaml
+
+        config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        entry = (config.get("evaluations") or {}).get(data.folder.name)
+    except (OSError, ValueError, AttributeError, ImportError):
+        return None
+    except Exception:  # noqa: BLE001 - yaml errors must not break the dashboard
+        return None
+    if not isinstance(entry, dict):
+        return None
+    ambiguous = entry.get("ambiguous_cells") or []
+    accepted = entry.get("accepted_mismatches") or []
+    if not isinstance(ambiguous, list) or not isinstance(accepted, list):
+        return None
+    if not all(isinstance(item, dict) for item in [*ambiguous, *accepted]):
+        return None
+    overall = data.overall
+    amb_fp = sum(1 for cell in ambiguous if str(cell.get("runner_class")) == "fp")
+    amb_tn = sum(1 for cell in ambiguous if str(cell.get("runner_class")) == "tn")
+    if amb_fp + amb_tn != len(ambiguous) or amb_fp > overall.fp or amb_tn > overall.tn:
+        return None
+    mismatch_keys = {(item.model_id, item.field) for item in data.mismatches}
+    accepted_keys = {(str(a.get("model_id")), str(a.get("field"))) for a in accepted}
+    if not accepted_keys <= mismatch_keys or len(accepted_keys) != len(accepted):
+        return None
+    strict = ScoreLine(
+        tp=overall.tp,
+        wrong=overall.wrong_values,
+        fn=overall.fn,
+        fp=overall.fp - amb_fp,
+        tn=overall.tn - amb_tn,
+    )
+    semantic = ScoreLine(
+        tp=strict.tp + len(accepted),
+        wrong=strict.wrong - len(accepted),
+        fn=strict.fn,
+        fp=strict.fp,
+        tn=strict.tn,
+    )
+    return Supplement(
+        source=str(entry.get("source") or path.name),
+        ambiguous_count=len(ambiguous),
+        accepted=tuple({str(k): str(v) for k, v in a.items()} for a in accepted),
+        strict_excluded=strict,
+        semantic_excluded=semantic,
+        remaining_mismatches=tuple(
+            item for item in data.mismatches if (item.model_id, item.field) not in accepted_keys
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class RunComparison:
     """Two job stores side by side plus the models whose status differs."""
 
@@ -1023,39 +1427,66 @@ def _inject_style() -> None:
     st.markdown(
         """
         <style>
+        .block-container { padding-top: 1.4rem; padding-bottom: 1rem; max-width: 1600px; }
+        h1 { font-size: 1.65rem !important; padding-bottom: 0.1rem !important; }
+        h2, h3 { margin-top: 0.35rem !important; margin-bottom: 0.15rem !important;
+                 padding-top: 0.2rem !important; padding-bottom: 0.1rem !important; }
+        div[data-testid="stMetricValue"] { font-size: 1.45rem; }
+        div[data-testid="stMetricLabel"] p { font-size: 0.82rem; white-space: normal; }
+        div[data-testid="stVerticalBlock"] { gap: 0.55rem; }
         .dash-badge {
             display: inline-block;
-            padding: 0.15rem 0.55rem;
+            padding: 0.12rem 0.5rem;
             border-radius: 999px;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 600;
-            margin-left: 0.35rem;
+            white-space: nowrap;
         }
         .badge-green { background: #d1fae5; color: #047857; }
         .badge-orange { background: #fef3c7; color: #b45309; }
         .badge-red { background: #fee2e2; color: #b91c1c; }
         .badge-grey { background: #e2e8f0; color: #475569; }
         .dash-scroll { width: 100%; overflow-x: auto; }
-        .dash-flag { color: #B91C1C; font-size: 0.82rem; }
-        .dash-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+        .dash-flag { color: #B91C1C; font-size: 0.8rem; white-space: nowrap; }
+        .dash-nowrap { white-space: nowrap; }
+        .dash-muted { color: #64748b; font-size: 0.78rem; }
+        .dash-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
         .dash-table th {
             text-align: left;
-            padding: 0.55rem 0.7rem;
+            padding: 0.4rem 0.55rem;
             border-bottom: 1px solid rgba(148, 163, 184, 0.45);
-            font-size: 0.8rem;
+            font-size: 0.74rem;
             text-transform: uppercase;
             letter-spacing: 0.03em;
+            white-space: nowrap;
         }
         .dash-table td {
-            padding: 0.55rem 0.7rem;
+            padding: 0.38rem 0.55rem;
             border-bottom: 1px solid rgba(148, 163, 184, 0.18);
             vertical-align: top;
             white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            min-width: 5rem;
+            word-break: normal;
+            overflow-wrap: normal;
+            hyphens: none;
             max-width: 34rem;
         }
-        .dash-error-text { color: #B91C1C; font-size: 0.86rem; }
+        .dash-table th:first-child, .dash-table td:first-child { min-width: 11rem; }
+        .dash-table td { min-width: 4.5rem; }
+        .dash-card {
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            border-radius: 0.6rem;
+            padding: 0.8rem 1rem;
+        }
+        .dash-card .dash-big { font-size: 1.6rem; font-weight: 700; }
+        .dash-quote {
+            border-left: 4px solid #f59e0b;
+            background: rgba(254, 243, 199, 0.45);
+            padding: 0.5rem 0.75rem;
+            margin: 0.4rem 0;
+            font-family: ui-monospace, Consolas, monospace;
+            font-size: 0.9rem;
+            white-space: pre-wrap;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -1064,7 +1495,12 @@ def _inject_style() -> None:
 
 def _badge(code: str) -> str:
     colour = STATUS_COLOURS.get(code, "grey")
-    return f'<span class="dash-badge badge-{colour}">{html.escape(tr(code))}</span>'
+    text = tr(code) if code in TRANSLATIONS else code
+    return f'<span class="dash-badge badge-{colour}">{html.escape(text)}</span>'
+
+
+def _nowrap(text: str) -> str:
+    return f'<span class="dash-nowrap">{html.escape(text)}</span>'
 
 
 def _table(st: Any, headers: list[str], rows: list[list[str]]) -> None:
@@ -1078,101 +1514,243 @@ def _table(st: Any, headers: list[str], rows: list[list[str]]) -> None:
     )
 
 
-def _frame(st: Any, rows: list[dict[str, object]]) -> None:
-    """Translate table headers at the presentation boundary."""
-    st.dataframe(
-        [{tr(key): value for key, value in row.items()} for row in rows],
-        hide_index=True,
-        width="stretch",
+def arrow_table(rows: list[dict[str, object]]) -> Any:
+    """Rows -> ``pyarrow.Table`` for ``st.vega_lite_chart`` (no pandas on that path).
+
+    Columns mixing types (e.g. a number and ``"—"``) are rendered as text.
+    """
+    import pyarrow as pa
+
+    columns: list[str] = []
+    for row in rows:
+        columns.extend(key for key in row if key not in columns)
+    data: dict[str, list[object]] = {}
+    for column in columns:
+        values = [row.get(column) for row in rows]
+        kinds = {type(value) for value in values if value is not None}
+        if kinds <= {int, float} and kinds == {int, float}:
+            values = [None if value is None else float(value) for value in values]
+        elif len(kinds) > 1 or not kinds <= {int, float, str, bool}:
+            values = [None if value is None else str(value) for value in values]
+        data[column] = values
+    return pa.table(data) if data else pa.table({"": []})
+
+
+def _cell_text(value: object) -> str:
+    if value is None or value == "":
+        return "—"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _html_table(st: Any, rows: list[dict[str, object]]) -> None:
+    """Escaped HTML table whose keys are already display labels.
+
+    Used instead of ``st.dataframe``: in a live Streamlit server ``st.dataframe``
+    inspects column dtypes with pandas, which some Windows hosts block (Smart App
+    Control). Numbers are right-aligned; every cell is HTML-escaped.
+    """
+    if not rows:
+        return
+    columns: list[str] = []
+    for row in rows:
+        columns.extend(key for key in row if key not in columns)
+    head = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = []
+    for row in rows:
+        cells = []
+        for column in columns:
+            value = row.get(column)
+            numeric = isinstance(value, int | float) and not isinstance(value, bool)
+            style = ' style="text-align:right"' if numeric else ""
+            cells.append(f"<td{style}>{html.escape(_cell_text(value))}</td>")
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    st.markdown(
+        f'<div class="dash-scroll"><table class="dash-table"><thead><tr>{head}</tr></thead>'
+        f"<tbody>{''.join(body)}</tbody></table></div>",
+        unsafe_allow_html=True,
     )
 
 
-def _metric(container: Any, key: str, value: object) -> None:
+def _frame(st: Any, rows: list[dict[str, object]]) -> None:
+    """Translate table headers at the presentation boundary (HTML, no pandas)."""
+    _html_table(st, [{tr(key): value for key, value in row.items()} for row in rows])
+
+
+def _hbar(
+    st: Any,
+    rows: list[dict[str, object]],
+    *,
+    axis_title: str,
+    percent: bool = False,
+    colours: list[str] | None = None,
+) -> None:
+    """Horizontal bars with a readable label per bar (rows: label, value, text).
+
+    A plain Vega-Lite spec fed with a ``pyarrow.Table``: Streamlit serializes Arrow
+    tables directly, so charts never import pandas (blocked on some Windows hosts).
+    """
+    if not rows:
+        return
+    order = [str(row["label"]) for row in rows]
+    x: dict[str, Any] = {"field": "value", "type": "quantitative", "title": axis_title}
+    if percent:
+        x["scale"] = {"domain": [0, 118]}
+        x["axis"] = {"values": [0, 25, 50, 75, 100]}
+    else:
+        peak = max(float(row["value"] or 0) for row in rows) or 1.0
+        x["scale"] = {"domain": [0, peak * 1.35]}  # room for the value label
+    y = {
+        "field": "label",
+        "type": "nominal",
+        "sort": order,
+        "title": None,
+        "axis": {"labelLimit": 360, "labelFontSize": 13, "labelPadding": 6},
+    }
+    bar: dict[str, Any] = {"mark": {"type": "bar", "cornerRadiusEnd": 3}}
+    if colours:
+        bar["encoding"] = {
+            "color": {
+                "field": "label",
+                "type": "nominal",
+                "legend": None,
+                "scale": {"domain": order, "range": colours},
+            }
+        }
+    else:
+        bar["mark"]["color"] = PALETTE["green"]
+    height = max(170, 38 * len(rows) + 40)
+    spec = {
+        "height": height,
+        "encoding": {"x": x, "y": y},
+        "layer": [
+            bar,
+            {
+                "mark": {"type": "text", "align": "left", "dx": 4, "fontSize": 13},
+                "encoding": {"text": {"field": "text", "type": "nominal"}},
+            },
+        ],
+    }
+    st.vega_lite_chart(arrow_table(rows), spec, width="stretch", height=height)
+
+
+def _metric(container: Any, key: str, value: object, help_text: str | None = None) -> None:
     import streamlit as st
 
     with container.container(border=True):
-        st.metric(tr(key), value)
+        st.metric(tr(key), value, help=help_text)
 
 
 def _default_index(folders: list[Path], preferred: str, fallback: int = 0) -> int:
     return next((i for i, path in enumerate(folders) if path.name == preferred), fallback)
 
 
-def _render_overview(st: Any, overview: Overview) -> None:
-    import altair as alt
-    import pandas as pd
+def _first_present(folders: list[Path], names: tuple[str, ...], fallback: int = 0) -> int:
+    for name in names:
+        index = _default_index(folders, name, -1)
+        if index >= 0:
+            return index
+    return fallback
 
-    first = st.columns(4)
-    _metric(first[0], "models", overview.total_models)
-    _metric(first[1], "VALIDATED", f"{overview.validated_pct:.0f}%")
+
+def _render_overview(
+    st: Any,
+    overview: Overview,
+    acquisition: Acquisition | None = None,
+    *,
+    has_manual_file: bool = False,
+) -> None:
+    total = overview.total_models
+    first = st.columns(5)
+    _metric(first[0], "submitted", total)
+    _metric(first[1], "validated_n", f"{overview.validated} ({overview.validated_pct:.1f}%)")
     _metric(first[2], "FAILED", overview.failed)
     _metric(first[3], "NOT_FOUND", overview.not_found)
+    _metric(first[4], "non_na_values", overview.non_na_values)
 
-    second = st.columns(3)
-    _metric(second[0], "warnings", overview.warning_count)
-    _metric(second[1], "errors", overview.error_count)
-    _metric(second[2], "tokens", f"{overview.total_tokens:,}")
+    second = st.columns(5)
+    _metric(second[0], "overall_coverage", pct_text(overview.non_na_values, overview.value_slots))
+    _metric(second[1], "flagged_values", overview.flagged_warning_values)
+    _metric(second[2], "warning_records", overview.warning_records)
+    _metric(second[3], "error_issues", overview.error_records)
+    _metric(second[4], "tokens", f"{overview.total_tokens:,}")
+    st.caption(tr("overview_notes", validated=overview.validated))
 
-    st.caption(
-        tr(
-            "time_caption",
-            seconds=overview.total_time_s,
-            validated=overview.validated,
-            total=overview.total_models,
-        )
-    )
+    if acquisition is not None and has_manual_file:
+        st.subheader(tr("acquisition"))
+        acq = st.columns(3)
+        _metric(acq[0], "auto_retained", len(acquisition.automatic))
+        _metric(acq[1], "manual_supplied", len(acquisition.manual))
+        _metric(acq[2], "not_acquired", len(acquisition.not_acquired))
+        st.caption(tr("acquisition_notes"))
+        language = _lang(None)
+        notes: list[str] = []
+        present = {*acquisition.automatic, *acquisition.manual, *acquisition.not_acquired}
+        for model_id, pair in DOCUMENT_NOTES.items():
+            if model_id in present:
+                notes.append(f"**{model_id}** : {pair[1 if language == 'en' else 0]}")
+        for model_id, reason in acquisition.identity_warnings:
+            notes.append(f"**{model_id}** : {translate_reason(reason)}")
+        for group in acquisition.shared_pdfs:
+            notes.append(tr("shared_pdf", models=", ".join(group)))
+        for model_id in acquisition.not_acquired:
+            notes.append(f"**{model_id}** : {tr('not_acquired').lower()}")
+        with st.expander(tr("document_caveats"), expanded=False):
+            st.markdown("\n".join(f"- {line}" for line in notes) if notes else tr("no_caveats"))
 
-    st.subheader(tr("status_chart"))
-    status_frame = pd.DataFrame(
-        {
-            "status": [tr(code) for code in overview.status_counts],
-            "models": list(overview.status_counts.values()),
-        }
-    )
-    colours = [PALETTE[STATUS_COLOURS.get(code, "grey")] for code in overview.status_counts]
-    st.altair_chart(
-        alt.Chart(status_frame)
-        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
-        .encode(
-            x=alt.X(
-                "status:N",
-                title=tr("status"),
-                sort=list(status_frame["status"]),
-                axis=alt.Axis(labelAngle=-25),
-            ),
-            y=alt.Y("models:Q", title=tr("models"), axis=alt.Axis(tickMinStep=1)),
-            color=alt.Color(
-                "status:N",
-                legend=None,
-                scale=alt.Scale(domain=list(status_frame["status"]), range=colours),
-            ),
-            tooltip=[
-                alt.Tooltip("status:N", title=tr("status")),
-                alt.Tooltip("models:Q", title=tr("models")),
+    left, right = st.columns(2)
+    with left:
+        st.subheader(tr("status_chart"))
+        shown = [code for code, count in overview.status_counts.items() if count]
+        _hbar(
+            st,
+            [
+                {
+                    "label": tr(code),
+                    "value": overview.status_counts[code],
+                    "text": pct_status(overview.status_counts[code], total),
+                }
+                for code in shown
             ],
+            axis_title=tr("models"),
+            colours=[PALETTE[STATUS_COLOURS.get(code, "grey")] for code in shown],
         )
-        .properties(height=280),
-        width="stretch",
-    )
-
-    st.subheader(tr("latency"))
-    latency_rows = [
-        {
-            "step": tr(step),
-            "total_s": round(overview.step_totals[step], 3),
-            "mean_s": round(overview.step_means[step], 3),
-            "samples": overview.step_counts[step],
-        }
-        for step in STEP_LATENCY_KEYS
-    ]
-    _frame(st, latency_rows)
-    st.bar_chart(
-        pd.DataFrame([{tr(k): v for k, v in row.items()} for row in latency_rows]),
-        x=tr("step"),
-        y=tr("mean_s"),
-        color=PALETTE["green"],
-        height=260,
-    )
+    with right:
+        st.subheader(tr("latency"))
+        _hbar(
+            st,
+            [
+                {
+                    "label": tr(step),
+                    "value": round(overview.step_means[step], 3),
+                    "text": f"{overview.step_means[step]:.2f} s",
+                }
+                for step in STEP_LATENCY_KEYS
+            ],
+            axis_title=tr("mean_s"),
+        )
+        with st.expander(tr("latency_table")):
+            _frame(
+                st,
+                [
+                    {
+                        "step": tr(step),
+                        "total_s": round(overview.step_totals[step], 3),
+                        "mean_s": round(overview.step_means[step], 3),
+                        "samples": overview.step_counts[step],
+                    }
+                    for step in STEP_LATENCY_KEYS
+                ],
+            )
+            st.caption(
+                tr(
+                    "time_caption",
+                    seconds=overview.total_time_s,
+                    validated=overview.validated,
+                    total=overview.total_models,
+                )
+            )
 
 
 def _render_models(st: Any, rows: list[ModelRow], *, manual: set[str] | None = None) -> None:
@@ -1205,22 +1783,27 @@ def _render_models(st: Any, rows: list[ModelRow], *, manual: set[str] | None = N
         source = (
             _badge("manual")
             if row.supplied_manually
-            else f"{html.escape(row.host)} {_badge(row.source_kind)}"
+            else f"{_nowrap(row.host)} {_badge(row.source_kind)}"
         )
         if not row.pdf_path:
             pdf = "—"
         else:
             name = row.pdf_path.replace("\\", "/").rsplit("/", 1)[-1]
             pdf = (
-                f'<span title="{html.escape(row.pdf_path, quote=True)}">{html.escape(name)}</span>'
+                f'<span class="dash-nowrap" title="{html.escape(row.pdf_path, quote=True)}">'
+                f"{html.escape(name)}</span>"
             )
             if not row.pdf_exists:
                 pdf += f' <span class="dash-flag">({html.escape(tr("missing"))})</span>'
         failure = html.escape(row.failure_reason)
         if len(failure) > 120:
             failure = failure[:117] + "…"
+        note = DOCUMENT_NOTES.get(row.model_id)
+        if note:
+            text = html.escape(note[1 if language == "en" else 0])
+            pdf += f'<br><span class="dash-muted">{text}</span>'
         body.append(
-            [html.escape(row.label), _badge(row.status)]
+            [_nowrap(row.label), _badge(row.status)]
             + ([str(row.attempts)] if show_attempts else [])
             + [source, pdf, failure or "—"]
         )
@@ -1239,15 +1822,13 @@ def _render_models(st: Any, rows: list[ModelRow], *, manual: set[str] | None = N
         for row in failures:
             with st.expander(f"{row.model_id} — {tr(row.status)}"):
                 st.markdown(
-                    f'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'
+                    f'<div style="white-space:pre-wrap;overflow-wrap:break-word">'
                     f"{html.escape(row.failure_reason)}</div>",
                     unsafe_allow_html=True,
                 )
 
 
 def _render_quality(st: Any, jobs: list[JobState]) -> None:
-    import pandas as pd
-
     quality = build_quality(jobs)
     if quality.validated_models == 0:
         st.info(tr("no_validation"))
@@ -1256,51 +1837,49 @@ def _render_quality(st: Any, jobs: list[JobState]) -> None:
     st.caption(
         tr("coverage_caption", validated=quality.validated_models, total=quality.total_models)
     )
-    coverage_rows = [
-        {
-            "field": item.field,
-            "non_na": item.non_na,
-            "validated_models": item.validated_models,
-            "coverage": round(item.coverage * 100, 1),
-        }
-        for item in quality.coverage
-    ]
-    st.subheader(tr("field_coverage"))
-    st.bar_chart(
-        pd.DataFrame([{tr(k): v for k, v in row.items()} for row in coverage_rows]),
-        x=tr("field"),
-        y=tr("coverage"),
-        height=320,
-        color=PALETTE["green"],
-    )
-    _frame(st, coverage_rows)
-
-    if quality.na_everywhere:
-        st.warning(tr("all_na", fields=", ".join(quality.na_everywhere)))
-    else:
-        st.success(tr("some_values"))
-
-    st.subheader(tr("warnings"))
-    st.caption(tr("warning_count", count=quality.warning_total))
-    if not quality.warnings_by_reason:
-        st.info(tr("no_warnings"))
-        return
-    left, right = st.columns(2)
+    ordered = sorted(quality.coverage, key=lambda item: -item.coverage)
+    left, right = st.columns([3, 2])
     with left:
-        st.markdown(f"**{tr('by_reason')}**")
-        _table(
+        st.subheader(tr("field_coverage"))
+        _hbar(
             st,
-            ["reason", "warnings"],
             [
-                [
-                    html.escape(tr("no_reason") if reason == "(no reason recorded)" else reason),
-                    str(count),
-                ]
-                for reason, count in quality.warnings_by_reason
+                {
+                    "label": field_label(item.field),
+                    "value": round(item.coverage * 100, 1),
+                    "text": f"{item.coverage:.1%} ({item.non_na}/{item.validated_models})",
+                }
+                for item in ordered
             ],
+            axis_title=tr("coverage"),
+            percent=True,
         )
     with right:
-        st.markdown(f"**{tr('by_model')}**")
+        st.subheader(tr("warnings"))
+        st.caption(tr("warning_count", count=quality.warning_total))
+        if quality.warnings_by_reason:
+            _table(
+                st,
+                ["reason", "warnings"],
+                [
+                    [
+                        html.escape(
+                            tr("no_reason")
+                            if reason == "(no reason recorded)"
+                            else translate_reason(reason)
+                        ),
+                        str(count),
+                    ]
+                    for reason, count in quality.warnings_by_reason
+                ],
+            )
+        else:
+            st.info(tr("no_warnings"))
+
+    if quality.na_everywhere:
+        st.warning(tr("all_na", fields=", ".join(field_label(f) for f in quality.na_everywhere)))
+
+    with st.expander(tr("by_model")):
         _frame(
             st,
             [
@@ -1320,16 +1899,75 @@ def _format_int_delta(value: object) -> str:
     return f"{value:+d}"
 
 
+def _render_supplement(st: Any, data: EvaluationData, supplement: Supplement) -> None:
+    language = _lang(None)
+    st.subheader(tr("supplementary"))
+    st.caption(tr("supplementary_caption", source=supplement.source))
+    rows = []
+    for key, line in (
+        ("strict_excluded", supplement.strict_excluded),
+        ("semantic_excluded", supplement.semantic_excluded),
+    ):
+        rows.append(
+            {
+                "calc": tr(key),
+                "precision": pct_text(*line.precision),
+                "recall": pct_text(*line.recall),
+                "na_correctness": pct_text(*line.na_correctness),
+            }
+        )
+    _frame(st, rows)
+    st.caption(tr("ambiguous_note", count=supplement.ambiguous_count))
+
+    st.markdown(f"**{tr('accepted_title', count=len(supplement.accepted))}**")
+    by_key = {(item.model_id, item.field): item for item in data.mismatches}
+    table = []
+    for decision in supplement.accepted:
+        item = by_key.get((decision.get("model_id", ""), decision.get("field", "")))
+        table.append(
+            {
+                "model_id": decision.get("model_id", ""),
+                "expected": item.expected if item else "",
+                "predicted": item.predicted if item else "",
+                "justification": decision.get("en" if language == "en" else "fr", ""),
+            }
+        )
+    _frame(st, table)
+    if supplement.remaining_mismatches:
+        st.markdown(f"**{tr('genuine_title', count=len(supplement.remaining_mismatches))}**")
+        _frame(
+            st,
+            [
+                {
+                    "model_id": item.model_id,
+                    "field": field_label(item.field),
+                    "expected": item.expected,
+                    "predicted": item.predicted,
+                    "decision": tr("genuine_error"),
+                }
+                for item in supplement.remaining_mismatches
+            ],
+        )
+    st.warning(
+        tr(
+            "remaining_errors",
+            mismatches=len(supplement.remaining_mismatches),
+            fp=supplement.strict_excluded.fp,
+        )
+    )
+
+
 def _render_evaluation(st: Any, eval_folders: list[Path]) -> None:
-    st.subheader(tr("eval_results"))
     if not eval_folders:
         st.info(tr("no_eval"))
         return
 
+    language = st.session_state.get("language", "fr")
     chosen = st.selectbox(
         tr("eval_folder"),
         options=eval_folders,
-        format_func=lambda path: path.name,
+        index=_default_index(eval_folders, DEFAULT_EVAL),
+        format_func=lambda path: eval_display_name(path, language=language),
         key="eval_folder",
     )
     try:
@@ -1339,100 +1977,113 @@ def _render_evaluation(st: Any, eval_folders: list[Path]) -> None:
         return
 
     overall = data.overall
+    st.subheader(tr("official_results"))
     metrics = st.columns(4)
     _metric(metrics[0], "precision", format_pct(overall.precision))
     _metric(metrics[1], "recall", format_pct(overall.recall))
     _metric(metrics[2], "na_correctness", format_pct(overall.na_correctness))
     _metric(metrics[3], "page_accuracy", format_pct(overall.page_accuracy))
     st.caption(
-        tr("eval_caption", name=data.folder.name, models=len(data.models), support=overall.support)
+        tr(
+            "official_caption",
+            name=data.folder.name,
+            p=f"{overall.tp}/{overall.tp + overall.wrong_values + overall.fp}",
+            r=f"{overall.tp}/{overall.tp + overall.wrong_values + overall.fn}",
+            n=f"{overall.tn}/{overall.tn + overall.fp}",
+            pg=f"{overall.page_matches}/{overall.page_checked}",
+        )
+        + " "
+        + tr(
+            "eval_caption",
+            name=data.folder.name,
+            models=len(data.models),
+            support=overall.support,
+        )
     )
 
-    st.subheader(tr("field_metrics"))
-    _frame(
-        st,
-        [
-            {
-                "field": tr("OVERALL") if item.field == "OVERALL" else item.field,
-                "support": item.support,
-                "precision": format_pct(item.precision),
-                "recall": format_pct(item.recall),
-                "na_correctness": format_pct(item.na_correctness),
-                "page_accuracy": format_pct(item.page_accuracy),
-                "wrong_values": item.wrong_values,
-                "warnings": item.warnings,
-            }
-            for item in data.fields
-        ],
-    )
-
-    st.subheader(tr("wrong_values"))
-    if data.mismatches:
+    with st.container():  # stacked full-width tables (readable on a projector)
+        st.markdown(f"**{tr('field_metrics')}**")
         _frame(
             st,
             [
                 {
-                    "model_id": item.model_id,
-                    "field": item.field,
-                    "expected": item.expected,
-                    "predicted": item.predicted,
-                    "expected_page": item.expected_page or "—",
-                    "predicted_page": item.predicted_page or "—",
+                    "field": field_label(item.field),
+                    "support": item.support,
+                    "precision": format_pct(item.precision),
+                    "recall": format_pct(item.recall),
+                    "na_correctness": format_pct(item.na_correctness),
+                    "page_accuracy": format_pct(item.page_accuracy),
+                    "wrong_values": item.wrong_values,
                 }
-                for item in data.mismatches
+                for item in data.fields
             ],
         )
-    else:
-        st.info(tr("no_wrong"))
+        st.markdown(f"**{tr('wrong_values')}**")
+        if data.mismatches:
+            _frame(
+                st,
+                [
+                    {
+                        "model_id": item.model_id,
+                        "field": field_label(item.field),
+                        "expected": item.expected,
+                        "predicted": item.predicted,
+                    }
+                    for item in data.mismatches
+                ],
+            )
+        else:
+            st.info(tr("no_wrong"))
 
-    ocr = [item for item in data.models if item.ocr_notes]
-    st.subheader(tr("ocr_warnings"))
-    if ocr:
-        _frame(
-            st,
-            [{"model_id": item.model_id, "notes": item.ocr_notes} for item in ocr],
-        )
-    else:
-        st.info(tr("no_ocr"))
+    supplement = load_supplement(data)
+    if supplement is not None:
+        _render_supplement(st, data, supplement)
 
-    pages = [item for item in data.models if item.page_selection_note]
-    st.subheader(tr("page_warnings"))
-    if pages:
-        _frame(
-            st,
-            [
-                {
-                    "model_id": item.model_id,
-                    "pages_sent": item.pages_sent,
-                    "notes": item.page_selection_note,
-                }
-                for item in pages
-            ],
-        )
-    else:
-        st.info(tr("no_page_warnings"))
+    with st.expander(tr("details")):
+        ocr = [item for item in data.models if item.ocr_notes]
+        st.markdown(f"**{tr('ocr_warnings')}**")
+        if ocr:
+            _frame(
+                st,
+                [
+                    {"model_id": item.model_id, "notes": translate_reason(item.ocr_notes)}
+                    for item in ocr
+                ],
+            )
+        else:
+            st.info(tr("no_ocr"))
+        pages = [item for item in data.models if item.page_selection_note]
+        st.markdown(f"**{tr('page_warnings')}**")
+        if pages:
+            _frame(
+                st,
+                [{"model_id": item.model_id, "pages_sent": item.pages_sent} for item in pages],
+            )
+        else:
+            st.info(tr("no_page_warnings"))
 
 
 def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> None:
-    import pandas as pd
-
+    language = st.session_state.get("language", "fr")
     st.subheader(tr("runs"))
     st.caption(tr("compare_caution"))
     if len(batches) < 2:
         st.info(tr("need_runs", count=len(batches)))
     else:
+        b_index = _first_present(batches, DEFAULT_BATCHES, 1)
+        a_name = "final_mcu30" if batches[b_index].name == "final2_mcu30" else "baseline_mcu30"
         first_col, second_col = st.columns(2)
         run_a = first_col.selectbox(
             tr("run_a"),
             options=batches,
-            index=_default_index(batches, "baseline_mcu30"),
+            index=_default_index(batches, a_name),
             format_func=lambda path: path.name,
             key="compare_run_a",
         )
         run_b = second_col.selectbox(
             tr("run_b"),
             options=batches,
-            index=_default_index(batches, "final_mcu30", 1),
+            index=b_index,
             format_func=lambda path: path.name,
             key="compare_run_b",
         )
@@ -1446,56 +2097,35 @@ def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> N
                 st.error(tr("unreadable_store", path=f"{run_a} / {run_b}"))
             else:
                 comparison = compare_runs(jobs_a, jobs_b)
+                a, b = comparison.first, comparison.second
                 label_a = tr("snapshot_header", side="A", name=run_a.name)
                 label_b = tr("snapshot_header", side="B", name=run_b.name)
-                st.dataframe(
+                lines = [
+                    ("models", a.total_models, b.total_models),
+                    (
+                        "validated_rate",
+                        f"{a.validated_pct:.1f}% ({a.validated}/{a.total_models})",
+                        f"{b.validated_pct:.1f}% ({b.validated}/{b.total_models})",
+                    ),
+                    ("failed_models", a.failed, b.failed),
+                    ("non_na_values", a.non_na_values, b.non_na_values),
+                    (
+                        "overall_coverage",
+                        pct_text(a.non_na_values, a.value_slots),
+                        pct_text(b.non_na_values, b.value_slots),
+                    ),
+                    ("flagged_values", a.flagged_warning_values, b.flagged_warning_values),
+                    ("warning_records", a.warning_records, b.warning_records),
+                    ("error_issues", a.error_records, b.error_records),
+                    ("tokens", f"{a.total_tokens:,}", f"{b.total_tokens:,}"),
+                    ("measured_time", round(a.total_time_s, 2), round(b.total_time_s, 2)),
+                ]
+                _html_table(
+                    st,
                     [
-                        {
-                            tr("metric"): tr("models"),
-                            label_a: comparison.first.total_models,
-                            label_b: comparison.second.total_models,
-                        },
-                        {
-                            tr("metric"): tr("validated_rate"),
-                            label_a: (
-                                f"{comparison.first.validated_pct:.1f}% "
-                                f"({comparison.first.validated}/"
-                                f"{comparison.first.total_models})"
-                            ),
-                            label_b: (
-                                f"{comparison.second.validated_pct:.1f}% "
-                                f"({comparison.second.validated}/"
-                                f"{comparison.second.total_models})"
-                            ),
-                        },
-                        {
-                            tr("metric"): tr("failed_models"),
-                            label_a: comparison.first.failed,
-                            label_b: comparison.second.failed,
-                        },
-                        {
-                            tr("metric"): tr("warnings"),
-                            label_a: comparison.first.warning_count,
-                            label_b: comparison.second.warning_count,
-                        },
-                        {
-                            tr("metric"): tr("errors"),
-                            label_a: comparison.first.error_count,
-                            label_b: comparison.second.error_count,
-                        },
-                        {
-                            tr("metric"): tr("tokens"),
-                            label_a: comparison.first.total_tokens,
-                            label_b: comparison.second.total_tokens,
-                        },
-                        {
-                            tr("metric"): tr("measured_time"),
-                            label_a: round(comparison.first.total_time_s, 2),
-                            label_b: round(comparison.second.total_time_s, 2),
-                        },
+                        {tr("metric"): tr(key), label_a: value_a, label_b: value_b}
+                        for key, value_a, value_b in lines
                     ],
-                    hide_index=True,
-                    width="stretch",
                 )
                 st.markdown(f"**{tr('status_differences')}**")
                 if comparison.status_differences:
@@ -1522,14 +2152,15 @@ def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> N
     eval_a = first_col.selectbox(
         tr("eval_a"),
         options=eval_folders,
-        format_func=lambda path: path.name,
+        index=_default_index(eval_folders, DEFAULT_EVAL_PAIR[0]),
+        format_func=lambda path: eval_display_name(path, language=language),
         key="compare_eval_a",
     )
     eval_b = second_col.selectbox(
         tr("eval_b"),
         options=eval_folders,
-        index=1,
-        format_func=lambda path: path.name,
+        index=_default_index(eval_folders, DEFAULT_EVAL_PAIR[1], 1),
+        format_func=lambda path: eval_display_name(path, language=language),
         key="compare_eval_b",
     )
     if eval_a == eval_b:
@@ -1544,37 +2175,39 @@ def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> N
 
     deltas = compare_eval_fields(data_a, data_b)
     st.caption(tr("deltas", b=eval_b.name, a=eval_a.name))
-    display_rows = []
-    for row in deltas:
-        display = {tr("field"): tr("OVERALL") if row["field"] == "OVERALL" else row["field"]}
-        for metric in (
-            "precision",
-            "recall",
-            "na_correctness",
-            "page_accuracy",
-            "warnings",
-            "wrong_values",
-        ):
-            is_ratio = metric not in ("warnings", "wrong_values")
-            for side in ("A", "B"):
-                value = row[f"{metric}_{side.lower()}"]
-                display[tr("side_header", metric=tr(metric), side=side)] = (
-                    format_pct(value) if is_ratio else value
+    # Three narrow tables instead of one 19-column table (readable on a projector).
+    for group in (
+        ("precision", "recall"),
+        ("na_correctness", "page_accuracy"),
+        ("wrong_values", "warnings"),
+    ):
+        st.markdown(f"**{' · '.join(tr(metric) for metric in group)}**")
+        display_rows = []
+        for row in deltas:
+            display: dict[str, object] = {tr("field"): field_label(str(row["field"]))}
+            for metric in group:
+                is_ratio = metric not in ("warnings", "wrong_values")
+                for side in ("A", "B"):
+                    value = row[f"{metric}_{side.lower()}"]
+                    display[tr("side_header", metric=tr(metric), side=side)] = (
+                        format_pct(value) if is_ratio else value
+                    )
+                display[tr("delta_header", metric=tr(metric))] = (
+                    _format_ratio_delta(row[f"{metric}_delta"])
+                    if is_ratio
+                    else _format_int_delta(row[f"{metric}_delta"])
                 )
-            display[tr("delta_header", metric=tr(metric))] = (
-                _format_ratio_delta(row[f"{metric}_delta"])
-                if is_ratio
-                else _format_int_delta(row[f"{metric}_delta"])
-            )
-        display_rows.append(display)
-    st.dataframe(pd.DataFrame(display_rows), hide_index=True, width="stretch")
+            display_rows.append(display)
+        _html_table(st, display_rows)
 
 
 def _render_proof(st: Any, jobs: list[JobState], folder: Path) -> None:
     by_id = {j.model_id: j for j in jobs}
+    ids = list(by_id)
     model_id = st.selectbox(
         tr("model"),
-        options=list(by_id),
+        options=ids,
+        index=ids.index(PROOF_DEFAULT[0]) if PROOF_DEFAULT[0] in by_id else 0,
         format_func=lambda m: f"{by_id[m].manufacturer} {by_id[m].model} ({m})",
         key="proof_model",
     )
@@ -1584,36 +2217,41 @@ def _render_proof(st: Any, jobs: list[JobState], folder: Path) -> None:
         st.info(tr("no_values"))
         return
 
+    def cell(row: dict[str, object], key: str) -> str:
+        raw = row.get(key)
+        if key == "status":
+            return _badge(str(raw)) if raw else ""
+        if key == "field":
+            return _nowrap(field_label(str(raw)))
+        if key == "value":
+            return html.escape(display_value(raw))
+        if key == "reason":
+            return html.escape(translate_reason(str(raw))) if raw else ""
+        return html.escape(str(raw)) if raw is not None else ""
+
     headers = ["field", "value", "unit", "page", "snippet", "status", "reason"]
-    _table(
-        st,
-        headers,
-        [
-            [
-                _badge(str(row[key]))
-                if key == "status" and row[key]
-                else html.escape(
-                    display_value(row[key])
-                    if key == "value"
-                    else str(row[key])
-                    if row[key] is not None
-                    else ""
-                )
-                for key in headers
-            ]
-            for row in rows
-        ],
-    )
+    _table(st, headers, [[cell(row, key) for key in headers] for row in rows])
 
     cited = [row for row in rows if row["page"]]
     if not cited:
         st.info(tr("no_page"))
         return
 
-    labels = [tr("page_label", field=row["field"], page=row["page"]) for row in cited]
+    labels = [
+        tr("page_label", field=field_label(str(row["field"])), page=row["page"]) for row in cited
+    ]
+    default = next(
+        (
+            i
+            for i, row in enumerate(cited)
+            if model_id == PROOF_DEFAULT[0] and row["field"] == PROOF_DEFAULT[1]
+        ),
+        0,
+    )
     index = st.selectbox(
         tr("evidence"),
         options=range(len(cited)),
+        index=default,
         format_func=lambda i: labels[i],
         key="proof_evidence",
     )
@@ -1621,25 +2259,44 @@ def _render_proof(st: Any, jobs: list[JobState], folder: Path) -> None:
     page_number = _as_int(chosen["page"])
     snippet = chosen["snippet"] if isinstance(chosen["snippet"], str) else None
 
-    pdf_path = resolve_pdf_path(job.data.get("pdf_path"), folder)
-    if pdf_path is None:
-        st.info(tr("no_pdf"))
-        return
-    if not pdf_path.is_file():
-        st.warning(tr("missing_pdf", path=pdf_path))
-        return
+    left, right = st.columns([2, 3])
+    with left:
+        unit = f" {chosen['unit']}" if chosen.get("unit") else ""
+        reason = translate_reason(str(chosen.get("reason") or ""))
+        st.markdown(
+            f'<div class="dash-card"><div class="dash-muted">{html.escape(tr("evidence_card"))}'
+            f"</div><div><b>{html.escape(field_label(str(chosen['field'])))}</b> "
+            f'<span class="dash-muted">{html.escape(tr("raw_field", field=str(chosen["field"])))}'
+            f'</span></div><div class="dash-big">{html.escape(display_value(chosen["value"]))}'
+            f"{html.escape(unit)}</div><div>{html.escape(tr('page'))} {page_number} · "
+            f"{_badge(str(chosen.get('status') or ''))}</div>"
+            f'<div class="dash-muted" style="margin-top:0.5rem">'
+            f"{html.escape(tr('quote_original'))}</div>"
+            f'<div class="dash-quote">{html.escape(snippet or "—")}</div>'
+            + (f"<div>{html.escape(reason)}</div>" if reason else "")
+            + "</div>",
+            unsafe_allow_html=True,
+        )
 
-    png, hits = render_page_png(pdf_path, page_number, snippet)
-    if png is None:
-        st.warning(tr("page_failed", page=page_number, name=pdf_path.name))
-        return
-    st.image(
-        png, caption=tr("image_caption", name=pdf_path.name, page=page_number), width="stretch"
-    )
-    if not snippet:
-        st.caption(tr("no_snippet"))
-    elif hits == 0:
-        st.caption(tr("snippet_missing"))
+    with right:
+        pdf_path = resolve_pdf_path(job.data.get("pdf_path"), folder)
+        if pdf_path is None:
+            st.info(tr("no_pdf"))
+            return
+        if not pdf_path.is_file():
+            st.warning(tr("missing_pdf", path=pdf_path))
+            return
+        png, hits = render_page_png(pdf_path, page_number, snippet)
+        if png is None:
+            st.warning(tr("page_failed", page=page_number, name=pdf_path.name))
+            return
+        st.image(
+            png, caption=tr("image_caption", name=pdf_path.name, page=page_number), width="stretch"
+        )
+        if not snippet:
+            st.caption(tr("no_snippet"))
+        elif hits == 0:
+            st.caption(tr("snippet_missing"))
 
 
 def main() -> None:
@@ -1656,8 +2313,7 @@ def main() -> None:
         )
     _inject_style()
     st.title(tr("title"))
-    st.caption(tr("readonly"))
-    st.caption(tr("stations"))
+    st.caption(f"{tr('readonly')} {tr('stations')}")
 
     default_folder = Path(os.environ.get("DATA_DIR", "data")).expanduser()
     with st.sidebar:
@@ -1671,7 +2327,7 @@ def main() -> None:
                 tr("job_store"),
                 options=batches,
                 format_func=lambda p: p.name,
-                index=_default_index(batches, "final_mcu30"),
+                index=_first_present(batches, DEFAULT_BATCHES),
                 key="job_store",
             )
         st.caption(tr("stores_hint"))
@@ -1699,10 +2355,11 @@ def main() -> None:
                 load_error = tr("empty_store", path=db_path)
 
     rules = load_rules()
-    if rules is None:
-        st.caption(tr("rules_missing"))
-    else:
-        st.caption(tr("rules", name=DEFAULT_SOURCES_PATH.name))
+    with st.sidebar:
+        if rules is None:
+            st.caption(tr("rules_missing"))
+        else:
+            st.caption(tr("rules", name=DEFAULT_SOURCES_PATH.name))
 
     manual: set[str] | None = None
     if selected is not None:
@@ -1717,7 +2374,12 @@ def main() -> None:
         if load_error:
             st.error(load_error)
         elif jobs:
-            _render_overview(st, build_overview(jobs))
+            _render_overview(
+                st,
+                build_overview(jobs),
+                build_acquisition(jobs, manual),
+                has_manual_file=manual is not None,
+            )
         elif not batches:
             st.caption(tr("pick_store"))
 
