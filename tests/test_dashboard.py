@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
 from pathlib import Path
 
 import pymupdf
@@ -33,6 +35,7 @@ from ui.dashboard import (
     render_page_png,
     resolve_pdf_path,
     status_options,
+    tr,
 )
 
 SNIPPET = "Rated AC output power: 5000 W"
@@ -272,7 +275,7 @@ def test_app_shows_messages_instead_of_a_traceback(monkeypatch, tmp_path: Path) 
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "missing"))
     app_test = AppTest.from_file(str(app), default_timeout=60).run()
     assert not app_test.exception
-    assert any("not found" in info.value for info in app_test.info)
+    assert any("introuvable" in info.value for info in app_test.info)
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     app_test = AppTest.from_file(str(app), default_timeout=60).run()
@@ -289,12 +292,29 @@ def test_app_renders_a_seeded_batch(monkeypatch, tmp_path: Path) -> None:
 
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert app_test.title[0].value == "Batch dashboard"
+    assert app_test.title[0].value == "Tableau de bord des fiches techniques"
     metrics = {metric.label: metric.value for metric in app_test.metric}
-    assert metrics["Models"] == "2"
-    assert metrics["Validated"] == "50%"
-    assert metrics["FAILED"] == "1"
-    assert metrics["Total tokens"] == "150"
+    assert metrics["Modèles"] == "2"
+    assert metrics["Validé"] == "50%"
+    assert metrics["Échec"] == "1"
+    assert metrics["Jetons totaux"] == "150"
+    charts = [json.loads(chart.proto.spec) for chart in app_test.get("vega_lite_chart")]
+    status_chart = charts[0]["encoding"]
+    assert status_chart["x"]["title"] == "Statut"
+    assert status_chart["y"]["title"] == "Modèles"
+    assert status_chart["color"]["scale"]["range"] == [
+        "#475569",
+        "#b45309",
+        "#b45309",
+        "#b45309",
+        "#047857",
+        "#b91c1c",
+        "#475569",
+    ]
+    app_test.selectbox(key="proof_model").set_value("stmicroelectronics__stm32").run()
+    assert not app_test.exception
+    assert len(app_test.get("image")) == 1  # cited PDF page remains visible
+    assert any("6 stations : nettoyage" in caption.value for caption in app_test.caption)
 
 
 # --------------------------------------------------------------- quality helpers
@@ -669,11 +689,11 @@ def test_app_evaluation_tab_reads_a_folder(monkeypatch, tmp_path: Path) -> None:
 
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert "Evaluation folder" in {box.label for box in app_test.selectbox}
+    assert "Dossier d’évaluation" in {box.label for box in app_test.selectbox}
     metrics = {metric.label: metric.value for metric in app_test.metric}
-    assert metrics["Precision"] == "50.0%"
-    assert metrics["Recall"] == "50.0%"
-    assert metrics["Page accuracy"] == "50.0%"
+    assert metrics["Précision"] == "50.0%"
+    assert metrics["Rappel"] == "50.0%"
+    assert metrics["Exactitude des pages"] == "50.0%"
 
 
 def test_app_compare_tab_with_two_runs_and_two_evaluations(monkeypatch, tmp_path: Path) -> None:
@@ -695,8 +715,10 @@ def test_app_compare_tab_with_two_runs_and_two_evaluations(monkeypatch, tmp_path
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
     labels = {box.label for box in app_test.selectbox}
-    assert {"Run A", "Run B", "Evaluation A", "Evaluation B"} <= labels
-    assert {"Pipeline runs", "Evaluation folders"} <= {h.value for h in app_test.subheader}
+    assert {"Exécution A", "Exécution B", "Évaluation A", "Évaluation B"} <= labels
+    assert {"Exécutions du pipeline", "Dossiers d’évaluation"} <= {
+        h.value for h in app_test.subheader
+    }
     assert len(app_test.dataframe) >= 2
 
 
@@ -710,18 +732,25 @@ def test_app_models_manual_column_and_status_filter(monkeypatch, tmp_path: Path)
 
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert any("Supplied manually" in block.value for block in app_test.markdown)
-    assert "Status filter" in {box.label for box in app_test.selectbox}
+    table = next(block.value for block in app_test.markdown if "<th>Modèle</th>" in block.value)
+    assert "fourni manuellement" in table
+    assert "www.st.com" not in table  # failed candidate is not the provenance
+    assert "agrégateur" in table
+    assert "badge-green" in table and "Validé" in table
+    assert "badge-red" in table and "Échec" in table
+    assert "<th>Tentatives</th>" in table  # one job has two attempts
+    assert 'title="' in table and ">ST_STM32.pdf</span>" in table
+    assert "Filtrer par statut" in {box.label for box in app_test.selectbox}
 
     status_box = next(box for box in app_test.selectbox if box.key == "status_filter")
     status_box.set_value("FAILED").run()
     assert not app_test.exception
-    assert any("1 of 2 model(s) shown" in caption.value for caption in app_test.caption)
+    assert any("1 modèles affichés sur 2" in caption.value for caption in app_test.caption)
 
     (folder / "manual_models.txt").write_text("", encoding="utf-8")
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert any("is empty" in info.value for info in app_test.info)
+    assert any("est vide" in info.value for info in app_test.info)
 
 
 def test_app_reports_missing_and_broken_evaluation_folders(monkeypatch, tmp_path: Path) -> None:
@@ -734,16 +763,135 @@ def test_app_reports_missing_and_broken_evaluation_folders(monkeypatch, tmp_path
 
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert any("empty" in error.value for error in app_test.error)
+    assert any("CSV absent, vide" in error.value for error in app_test.error)
 
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "no_such_folder"))
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert any("not found" in info.value for info in app_test.info)
+    assert any("introuvable" in info.value for info in app_test.info)
 
     empty_base = tmp_path / "empty_base"
     empty_base.mkdir()
     monkeypatch.setenv("DATA_DIR", str(empty_base))
     app_test = AppTest.from_file(str(app), default_timeout=120).run()
     assert not app_test.exception
-    assert any("No evaluation folder" in info.value for info in app_test.info)
+    assert any("Aucun dossier d’évaluation" in info.value for info in app_test.info)
+
+
+def test_app_english_switch_and_back(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    _seed_batch(tmp_path / "batch")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    app_test.selectbox(key="language").set_value("en").run()
+    assert not app_test.exception
+    assert app_test.title[0].value == "Datasheet batch dashboard"
+    assert [tab.label for tab in app_test.tabs] == [
+        "Overview",
+        "Models",
+        "Quality",
+        "Proof",
+        "Evaluation",
+        "Compare",
+    ]
+    metrics = {metric.label: metric.value for metric in app_test.metric}
+    assert metrics["Models"] == "2"
+    assert metrics["Validated"] == "50%"
+    assert metrics["Failed"] == "1"
+    assert "Status filter" in {box.label for box in app_test.selectbox}
+    table = next(block.value for block in app_test.markdown if "<th>Model</th>" in block.value)
+    assert ">Validated</span>" in table
+    assert ">official</span>" in table
+    assert any(
+        "Coverage = non-NA values / 1 validated models out of 2" in c.value
+        for c in app_test.caption
+    )
+    app_test.run()  # language persists across reruns
+    assert app_test.title[0].value == "Datasheet batch dashboard"
+    app_test.selectbox(key="language").set_value("fr").run()
+    assert not app_test.exception
+    assert app_test.title[0].value == "Tableau de bord des fiches techniques"
+
+
+def test_app_preferred_runs_and_coverage_denominator(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    for name in ("aaa", "baseline_mcu30", "final_mcu30"):
+        _seed_batch(tmp_path / name)
+    before = {
+        path: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    }
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    assert app_test.selectbox(key="job_store").value.name == "final_mcu30"
+    assert app_test.selectbox(key="compare_run_a").value.name == "baseline_mcu30"
+    assert app_test.selectbox(key="compare_run_b").value.name == "final_mcu30"
+    assert any(
+        "Couverture = valeurs non NA / 1 modèles validés sur 2" in c.value for c in app_test.caption
+    )
+    assert any("périmètre égal" in c.value for c in app_test.caption)
+    after = {
+        path: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in tmp_path.rglob("*")
+        if path.is_file()
+    }
+    assert after == before  # no store/PDF modifications, no new files
+
+
+def test_app_wrapped_proof_and_zero_attempts(monkeypatch, tmp_path: Path) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    folder = tmp_path / "batch"
+    folder.mkdir()
+    reason = "Long reason <unsafe> " * 40
+    quote = "Long quote & evidence " * 50
+    job = _validation_job(
+        "acme__one",
+        {"power": _stored_value("power", 5000)},
+        [_warning("acme__one", "power", reason)],
+    )
+    job.data["validation"]["values"]["power"]["snippet"] = quote
+    job.data["validation"]["field_status"] = {"power": "WARNING"}
+    job.data["extraction"] = {
+        "model_id": job.model_id,
+        "source_file": "datasheet.pdf",
+        "values": job.data["validation"]["values"],
+    }
+    store = SQLiteJobStore(folder / "jobs.sqlite")
+    try:
+        store.create_job(job)
+    finally:
+        store.close()
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    app = Path(__file__).resolve().parents[1] / "ui" / "dashboard.py"
+    app_test = AppTest.from_file(str(app), default_timeout=120).run()
+    assert not app_test.exception
+    models = next(b.value for b in app_test.markdown if "<th>Modèle</th>" in b.value)
+    assert "Tentatives" not in models
+    assert ">autre</span>" in models
+    proof = next(b.value for b in app_test.markdown if "<th>Citation (preuve)</th>" in b.value)
+    assert reason.replace("<unsafe>", "&lt;unsafe&gt;") in proof
+    assert quote.replace("&", "&amp;") in proof
+    assert "<unsafe>" not in proof
+    assert any(
+        "white-space: pre-wrap" in b.value and "overflow-wrap: anywhere" in b.value
+        for b in app_test.markdown
+    )
+
+
+def test_translation_dictionary_covers_statuses_and_theme() -> None:
+    import tomllib
+
+    for status in JobStatus:
+        assert tr(status.value, language="fr") != status.value
+        assert tr(status.value, language="en") != status.value
+    config = Path(__file__).resolve().parents[1] / ".streamlit" / "config.toml"
+    theme = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert theme["client"]["toolbarMode"] == "minimal"
+    assert theme["theme"]["base"] == "light"

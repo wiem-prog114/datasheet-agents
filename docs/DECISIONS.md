@@ -277,6 +277,36 @@ Running log of assumptions and choices (newest last). Settled decisions live in 
     dashboard never writes it, and the Models tab still filters by status.
 56. **New UI code stays in `ui/dashboard.py`.** `ui/app.py`, `eval/`, `ports/`
     and `domain/` are untouched; the evaluation files are parsed with the
-    standard `csv` module instead of importing `eval.runner` (which would drag
-    the LLM/PDF stack into the dashboard). Everything remains offline.
+     standard `csv` module instead of importing `eval.runner` (which would drag
+     the LLM/PDF stack into the dashboard). Everything remains offline.
+
+## 2026-12-08 — French jury dashboard and visual polish
+
+57. **One bilingual presentation dictionary, French by default.**
+    `ui/dashboard.py` centralizes labels, messages, headers, axes and status names
+    in `TRANSLATIONS`; a session-local sidebar selector enables English.
+    Stored snippets, validation reasons, schema identifiers, model ids and file
+    names remain verbatim data, not translated evidence. Read failures show
+    translated messages rather than raw English exception text.
+58. **Provenance is not a failed candidate URL.** Membership in the optional
+    `manual_models.txt` replaces the host and classification badge with
+    `fourni manuellement` (English: `supplied manually`). This supersedes the
+    separate manual column in decision 55. Other sources always have an
+    official/aggregator/other badge, with unknown classification if rules are
+    unavailable. PDF names have full-path tooltips; all-zero attempts are hidden.
+59. **Readability without changing metrics.** Wide layout, page icon, bordered KPI
+    cards and consistent green/orange/red/grey badges; status charts use the same
+    palette. Proof tables wrap full escaped snippets/reasons and retain in-memory
+    highlighted PDF pages. Quality explicitly states its existing denominator:
+    N models with stored validation values out of M total (decision 52 unchanged).
+    The six-station caption includes cleaning and reporting, even though only
+    four stations have persisted latency measurements.
+60. **Demo defaults and shared theme.** Prefer `final_mcu30` as the selected
+    snapshot, and `baseline_mcu30` / `final_mcu30` for comparison; otherwise keep
+    sorted-folder fallbacks. Always warn that unequal model counts are not a
+    like-for-like comparison. The existing tracked `.streamlit/config.toml`
+    (previously dark) now supplies a light
+    theme and minimal toolbar (no Deploy button); this project-wide Streamlit
+    configuration also applies when launching the unchanged `ui/app.py`.
+    No pipeline, evaluation runner, network, credentials or LLM is invoked.
 

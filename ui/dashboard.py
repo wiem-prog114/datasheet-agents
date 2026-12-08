@@ -16,7 +16,7 @@ CSV export exactly.
 Evaluation folders are read straight from the files written by ``eval/runner``
 (``eval_summary.csv``, ``eval_models.csv``, ``eval_mismatches.csv``). The
 optional ``manual_models.txt`` next to a ``jobs.sqlite`` lists model ids that
-were supplied by hand; without it, the extra column stays hidden.
+were supplied by hand; their source badge replaces the failed candidate host.
 """
 
 from __future__ import annotations
@@ -47,20 +47,263 @@ STEP_LATENCY_KEYS: dict[str, str] = {
     "validation": "validation_latency_s",
 }
 
-PROOF_LABELS: dict[str, str] = {
-    "field": "Field",
-    "value": "Value",
-    "unit": "Unit",
-    "page": "Page",
-    "snippet": "Snippet (proof)",
-    "status": "Status",
-    "reason": "Reason",
+# The single UI dictionary: French first, English second. Persisted evidence,
+# model ids, file names and schema field identifiers are data, not UI strings.
+TRANSLATIONS: dict[str, tuple[str, str]] = {
+    "language": ("Langue", "Language"),
+    "fr": ("Français", "Français"),
+    "en": ("English", "English"),
+    "title": ("Tableau de bord des fiches techniques", "Datasheet batch dashboard"),
+    "readonly": (
+        "Consultation des résultats enregistrés : aucun réseau, aucun appel LLM, aucune écriture.",
+        "Stored results only: no network, no LLM calls, no writes.",
+    ),
+    "stations": (
+        "6 stations : nettoyage → recherche → téléchargement → extraction → validation → rapport.",
+        "6 stations: cleaning → search → download → extraction → validation → report.",
+    ),
+    "batch": ("Lot", "Batch"),
+    "data_folder": ("Dossier de données", "Data folder"),
+    "job_store": ("Exécution", "Job store"),
+    "stores_hint": (
+        "Sous-dossiers contenant un fichier jobs.sqlite.",
+        "Subfolders containing a jobs.sqlite file.",
+    ),
+    "eval_count": ("Dossiers d’évaluation : {count}", "Evaluation folders: {count}"),
+    "missing_folder": (
+        "Dossier introuvable : {path}. Choisissez un autre dossier dans la barre latérale.",
+        "Data folder not found: {path}. Choose another folder in the sidebar.",
+    ),
+    "no_stores": (
+        "Aucun sous-dossier de {path} ne contient jobs.sqlite. "
+        "Les évaluations enregistrées restent consultables.",
+        "No subfolder of {path} contains jobs.sqlite. Stored evaluations remain available.",
+    ),
+    "unreadable_store": (
+        "Impossible de lire la base : {path}. Vérifiez son format et les droits d’accès.",
+        "Cannot read job store: {path}. Check its format and access permissions.",
+    ),
+    "empty_store": ("Aucun modèle enregistré dans {path}.", "No model jobs recorded in {path}."),
+    "rules_missing": (
+        "Règles de sources absentes ou invalides : "
+        "les sources non classées portent le badge « autre ».",
+        "Source rules missing or invalid: unclassified sources use the 'other' badge.",
+    ),
+    "rules": ("Règles de sources : {name}", "Source rules: {name}"),
+    "pick_store": (
+        "Choisissez une exécution dans la barre latérale.",
+        "Pick a job store in the sidebar.",
+    ),
+    "overview": ("Vue d’ensemble", "Overview"),
+    "models": ("Modèles", "Models"),
+    "quality": ("Qualité", "Quality"),
+    "proof": ("Preuves", "Proof"),
+    "evaluation": ("Évaluation", "Evaluation"),
+    "compare": ("Comparaison", "Compare"),
+    "model": ("Modèle", "Model"),
+    "model_id": ("Identifiant du modèle", "Model ID"),
+    "status": ("Statut", "Status"),
+    "attempts": ("Tentatives", "Attempts"),
+    "source": ("Source", "Source"),
+    "pdf": ("PDF", "PDF"),
+    "failure": ("Échec", "Failure"),
+    "field": ("Champ", "Field"),
+    "value": ("Valeur", "Value"),
+    "unit": ("Unité", "Unit"),
+    "page": ("Page", "Page"),
+    "snippet": ("Citation (preuve)", "Snippet (proof)"),
+    "reason": ("Motif", "Reason"),
+    "PENDING": ("En attente", "Pending"),
+    "SEARCHED": ("Recherché", "Searched"),
+    "DOWNLOADED": ("Téléchargé", "Downloaded"),
+    "EXTRACTED": ("Extrait", "Extracted"),
+    "VALIDATED": ("Validé", "Validated"),
+    "FAILED": ("Échec", "Failed"),
+    "NOT_FOUND": ("Introuvable", "Not found"),
+    "WARNING": ("Avertissement", "Warning"),
+    "ERROR": ("Erreur", "Error"),
+    "OK": ("Vérifié", "Verified"),
+    "NA": ("Non disponible", "Not available"),
+    "absent": ("Absent", "Absent"),
+    "official": ("officiel", "official"),
+    "aggregator": ("agrégateur", "aggregator"),
+    "unknown": ("autre", "other"),
+    "manual": ("fourni manuellement", "supplied manually"),
+    "missing": ("introuvable", "missing"),
+    "All": ("Tous", "All"),
+    "warnings": ("Avertissements", "Warnings"),
+    "errors": ("Erreurs", "Errors"),
+    "tokens": ("Jetons totaux", "Total tokens"),
+    "time_caption": (
+        "Temps mesuré : {seconds:.2f} s · {validated} modèles validés sur {total}.",
+        "Measured time: {seconds:.2f} s · {validated} of {total} models validated.",
+    ),
+    "status_chart": ("Modèles par statut", "Models per status"),
+    "latency": ("Latence par étape", "Latency per step"),
+    "step": ("Étape", "Step"),
+    "search": ("Recherche", "Search"),
+    "download": ("Téléchargement", "Download"),
+    "extraction": ("Extraction", "Extraction"),
+    "validation": ("Validation", "Validation"),
+    "total_s": ("Total (s)", "Total (s)"),
+    "mean_s": ("Moyenne (s)", "Mean (s)"),
+    "samples": ("Mesures", "Samples"),
+    "no_models": ("Aucun modèle dans cette base.", "No model rows in this job store."),
+    "manual_empty": (
+        "manual_models.txt est vide : aucun modèle fourni manuellement.",
+        "manual_models.txt is empty: no model supplied manually.",
+    ),
+    "status_filter": ("Filtrer par statut", "Status filter"),
+    "shown": ("{visible} modèles affichés sur {total}.", "{visible} of {total} models shown."),
+    "no_status": ("Aucun modèle avec le statut {status}.", "No model has status {status}."),
+    "failure_reasons": ("Motifs d’échec", "Failure reasons"),
+    "no_validation": (
+        "Aucun modèle validé : la couverture par champ ne peut pas être calculée.",
+        "No validated model: per-field coverage cannot be computed.",
+    ),
+    "coverage_caption": (
+        "Couverture = valeurs non NA / {validated} modèles validés sur {total}. "
+        "Les modèles sans valeurs validées sont exclus du dénominateur.",
+        "Coverage = non-NA values / {validated} validated models out of {total}. "
+        "Models without validated values are excluded from the denominator.",
+    ),
+    "non_na": ("Valeurs non NA", "Non-NA values"),
+    "validated_models": ("Modèles validés", "Validated models"),
+    "coverage": ("Couverture (%)", "Coverage (%)"),
+    "field_coverage": ("Couverture par champ", "Per-field coverage"),
+    "all_na": (
+        "NA pour tous les modèles validés : {fields}",
+        "NA in every validated model: {fields}",
+    ),
+    "some_values": (
+        "Chaque champ possède au moins une valeur non NA.",
+        "Every field has at least one non-NA value.",
+    ),
+    "warning_count": (
+        "{count} avertissements enregistrés par la validation.",
+        "{count} warnings recorded by validation.",
+    ),
+    "no_warnings": ("Aucun avertissement de validation.", "No validation warnings."),
+    "by_reason": ("Par motif", "Grouped by reason"),
+    "by_model": ("Par modèle", "Grouped by model"),
+    "no_reason": ("Aucun motif enregistré", "No reason recorded"),
+    "eval_results": ("Résultats d’évaluation", "Evaluation results"),
+    "no_eval": (
+        "Aucun dossier d’évaluation : un sous-dossier doit contenir eval_summary.csv.",
+        "No evaluation folder: a subfolder must contain eval_summary.csv.",
+    ),
+    "eval_folder": ("Dossier d’évaluation", "Evaluation folder"),
+    "eval_unreadable": (
+        "Impossible de lire l’évaluation dans {path} : CSV absent, vide, invalide ou inaccessible.",
+        "Cannot read evaluation in {path}: CSV missing, empty, invalid or inaccessible.",
+    ),
+    "precision": ("Précision", "Precision"),
+    "recall": ("Rappel", "Recall"),
+    "na_correctness": ("Exactitude des NA", "NA correctness"),
+    "page_accuracy": ("Exactitude des pages", "Page accuracy"),
+    "eval_caption": (
+        "{name} : {models} modèles dans eval_models.csv ; {support} valeurs de référence.",
+        "{name}: {models} models in eval_models.csv; {support} reference values.",
+    ),
+    "field_metrics": ("Mesures par champ", "Per-field metrics"),
+    "support": ("Valeurs de référence", "Reference values"),
+    "wrong_values": ("Valeurs incorrectes", "Wrong values"),
+    "expected": ("Attendu", "Expected"),
+    "predicted": ("Prédit", "Predicted"),
+    "expected_page": ("Page attendue", "Expected page"),
+    "predicted_page": ("Page prédite", "Predicted page"),
+    "no_wrong": ("Aucune valeur incorrecte enregistrée.", "No wrong values recorded."),
+    "ocr_warnings": ("Avertissements OCR", "OCR warnings"),
+    "notes": ("Notes", "Notes"),
+    "no_ocr": ("Aucun avertissement OCR enregistré.", "No OCR warnings recorded."),
+    "page_warnings": ("Avertissements de sélection des pages", "Page-selection warnings"),
+    "pages_sent": ("Pages envoyées", "Pages sent"),
+    "no_page_warnings": (
+        "Aucun avertissement de sélection des pages.",
+        "No page-selection warnings.",
+    ),
+    "runs": ("Exécutions du pipeline", "Pipeline runs"),
+    "compare_caution": (
+        "Des exécutions portant sur des nombres de modèles différents "
+        "ne constituent pas une comparaison à périmètre égal.",
+        "Runs with different numbers of models are not like-for-like comparisons.",
+    ),
+    "need_runs": (
+        "Deux dossiers contenant jobs.sqlite sont nécessaires ; {count} trouvés.",
+        "Two folders containing jobs.sqlite are needed; {count} found.",
+    ),
+    "run_a": ("Exécution A", "Run A"),
+    "run_b": ("Exécution B", "Run B"),
+    "same_runs": ("Choisissez deux exécutions différentes.", "Pick two different runs."),
+    "metric": ("Indicateur", "Metric"),
+    "validated_rate": ("Taux de validation", "Validated rate"),
+    "failed_models": ("Modèles en échec", "Failed models"),
+    "measured_time": ("Temps mesuré (s)", "Measured time (s)"),
+    "status_differences": ("Modèles dont le statut diffère", "Models whose status differs"),
+    "same_status": (
+        "Les deux exécutions ont les mêmes statuts pour tous les modèles.",
+        "Both runs have the same status for every model.",
+    ),
+    "eval_folders": ("Dossiers d’évaluation", "Evaluation folders"),
+    "need_evals": (
+        "Deux dossiers d’évaluation sont nécessaires ; {count} trouvés.",
+        "Two evaluation folders are needed; {count} found.",
+    ),
+    "eval_a": ("Évaluation A", "Evaluation A"),
+    "eval_b": ("Évaluation B", "Evaluation B"),
+    "same_evals": ("Choisissez deux évaluations différentes.", "Pick two different evaluations."),
+    "deltas": ("Écarts B − A ({b} moins {a}).", "Deltas B − A ({b} minus {a})."),
+    "delta_header": ("Δ {metric}", "Δ {metric}"),
+    "side_header": ("{metric} {side}", "{metric} {side}"),
+    "snapshot_header": ("{side} — {name}", "{side} — {name}"),
+    "ratio_delta": ("{value:+.1f} pts", "{value:+.1f} pts"),
+    "OVERALL": ("Ensemble", "Overall"),
+    "no_values": ("Aucune valeur extraite pour ce modèle.", "No extracted values for this model."),
+    "no_page": ("Aucune page citée pour ce modèle.", "No cited page for this model."),
+    "evidence": ("Preuve à afficher", "Evidence to display"),
+    "page_label": ("{field} — page {page}", "{field} — page {page}"),
+    "no_pdf": ("Aucun chemin PDF enregistré.", "No PDF path recorded."),
+    "missing_pdf": ("PDF introuvable : {path}", "PDF not found: {path}"),
+    "page_failed": (
+        "Impossible d’afficher la page {page} de {name}.",
+        "Could not render page {page} of {name}.",
+    ),
+    "image_caption": ("{name} — page {page}", "{name} — page {page}"),
+    "no_snippet": (
+        "Aucune citation enregistrée : page affichée sans surlignage.",
+        "No stored snippet: page shown without highlight.",
+    ),
+    "snippet_missing": (
+        "Citation introuvable sur cette page : affichage sans surlignage.",
+        "Stored snippet not found on this page: shown without highlight.",
+    ),
+    "unmeasurable": ("N/A", "N/A"),
 }
 
-SOURCE_BADGES: dict[str, str] = {
-    "official": "badge-official",
-    "aggregator": "badge-aggregator",
+STATUS_COLOURS = {
+    "VALIDATED": "green",
+    "OK": "green",
+    "official": "green",
+    "SEARCHED": "orange",
+    "DOWNLOADED": "orange",
+    "EXTRACTED": "orange",
+    "WARNING": "orange",
+    "aggregator": "orange",
+    "FAILED": "red",
+    "ERROR": "red",
+    "NOT_FOUND": "grey",
 }
+PALETTE = {"green": "#047857", "orange": "#b45309", "red": "#b91c1c", "grey": "#475569"}
+
+
+def tr(key: str, *, language: str | None = None, **values: object) -> str:
+    """Translate UI text; language lives in the session, never in a global."""
+    if language is None:
+        import streamlit as st
+
+        language = st.session_state.get("language", "fr")
+    return TRANSLATIONS[key][1 if language == "en" else 0].format(**values)
+
 
 # Files written by ``eval.runner.export_report`` (semicolon-separated CSV).
 EVAL_SUMMARY_FILE = "eval_summary.csv"
@@ -267,8 +510,8 @@ def build_model_rows(
 ) -> list[ModelRow]:
     """One display row per model, taken from the stored acquisition metadata.
 
-    ``manual_ids`` comes from the optional ``manual_models.txt``; ``None`` means
-    the file is absent and the "supplied manually" column stays hidden.
+    ``manual_ids`` comes from the optional ``manual_models.txt``; membership
+    replaces the candidate host with a manual-provenance badge at display time.
     """
     rows: list[ModelRow] = []
     for job in jobs:
@@ -630,7 +873,7 @@ def load_evaluation(folder: Path) -> EvaluationData:
 
 def format_pct(value: float | None) -> str:
     """Ratio (0..1) as a percentage; ``None`` means not measurable."""
-    return "N/A" if value is None else f"{value:.1%}"
+    return TRANSLATIONS["unmeasurable"][0] if value is None else f"{value:.1%}"
 
 
 def compare_eval_fields(first: EvaluationData, second: EvaluationData) -> list[dict[str, object]]:
@@ -788,16 +1031,11 @@ def _inject_style() -> None:
             font-weight: 600;
             margin-left: 0.35rem;
         }
-        .badge-official {
-            background: rgba(16, 185, 129, 0.16);
-            color: #047857;
-            border: 1px solid rgba(16, 185, 129, 0.45);
-        }
-        .badge-aggregator {
-            background: rgba(245, 158, 11, 0.16);
-            color: #B45309;
-            border: 1px solid rgba(245, 158, 11, 0.45);
-        }
+        .badge-green { background: #d1fae5; color: #047857; }
+        .badge-orange { background: #fef3c7; color: #b45309; }
+        .badge-red { background: #fee2e2; color: #b91c1c; }
+        .badge-grey { background: #e2e8f0; color: #475569; }
+        .dash-scroll { width: 100%; overflow-x: auto; }
         .dash-flag { color: #B91C1C; font-size: 0.82rem; }
         .dash-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
         .dash-table th {
@@ -812,6 +1050,10 @@ def _inject_style() -> None:
             padding: 0.55rem 0.7rem;
             border-bottom: 1px solid rgba(148, 163, 184, 0.18);
             vertical-align: top;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            min-width: 5rem;
+            max-width: 34rem;
         }
         .dash-error-text { color: #B91C1C; font-size: 0.86rem; }
         </style>
@@ -820,121 +1062,187 @@ def _inject_style() -> None:
     )
 
 
+def _badge(code: str) -> str:
+    colour = STATUS_COLOURS.get(code, "grey")
+    return f'<span class="dash-badge badge-{colour}">{html.escape(tr(code))}</span>'
+
+
+def _table(st: Any, headers: list[str], rows: list[list[str]]) -> None:
+    """Escaped by callers; HTML tables wrap evidence without truncation."""
+    head = "".join(f"<th>{html.escape(tr(key))}</th>" for key in headers)
+    body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
+    st.markdown(
+        f'<div class="dash-scroll"><table class="dash-table"><thead><tr>{head}</tr></thead>'
+        f"<tbody>{body}</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _frame(st: Any, rows: list[dict[str, object]]) -> None:
+    """Translate table headers at the presentation boundary."""
+    st.dataframe(
+        [{tr(key): value for key, value in row.items()} for row in rows],
+        hide_index=True,
+        width="stretch",
+    )
+
+
+def _metric(container: Any, key: str, value: object) -> None:
+    import streamlit as st
+
+    with container.container(border=True):
+        st.metric(tr(key), value)
+
+
+def _default_index(folders: list[Path], preferred: str, fallback: int = 0) -> int:
+    return next((i for i, path in enumerate(folders) if path.name == preferred), fallback)
+
+
 def _render_overview(st: Any, overview: Overview) -> None:
+    import altair as alt
     import pandas as pd
 
     first = st.columns(4)
-    first[0].metric("Models", overview.total_models)
-    first[1].metric("Validated", f"{overview.validated_pct:.0f}%")
-    first[2].metric("FAILED", overview.failed)
-    first[3].metric("NOT_FOUND", overview.not_found)
+    _metric(first[0], "models", overview.total_models)
+    _metric(first[1], "VALIDATED", f"{overview.validated_pct:.0f}%")
+    _metric(first[2], "FAILED", overview.failed)
+    _metric(first[3], "NOT_FOUND", overview.not_found)
 
     second = st.columns(3)
-    second[0].metric("Warnings", overview.warning_count)
-    second[1].metric("Errors", overview.error_count)
-    second[2].metric("Total tokens", f"{overview.total_tokens:,}")
+    _metric(second[0], "warnings", overview.warning_count)
+    _metric(second[1], "errors", overview.error_count)
+    _metric(second[2], "tokens", f"{overview.total_tokens:,}")
 
     st.caption(
-        f"Total measured time: {overview.total_time_s:.2f} s "
-        f"({overview.validated} of {overview.total_models} models validated)."
+        tr(
+            "time_caption",
+            seconds=overview.total_time_s,
+            validated=overview.validated,
+            total=overview.total_models,
+        )
     )
 
-    st.subheader("Models per status")
+    st.subheader(tr("status_chart"))
     status_frame = pd.DataFrame(
         {
-            "status": list(overview.status_counts),
+            "status": [tr(code) for code in overview.status_counts],
             "models": list(overview.status_counts.values()),
         }
     )
-    st.bar_chart(status_frame, x="status", y="models", height=280)
+    colours = [PALETTE[STATUS_COLOURS.get(code, "grey")] for code in overview.status_counts]
+    st.altair_chart(
+        alt.Chart(status_frame)
+        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+        .encode(
+            x=alt.X(
+                "status:N",
+                title=tr("status"),
+                sort=list(status_frame["status"]),
+                axis=alt.Axis(labelAngle=-25),
+            ),
+            y=alt.Y("models:Q", title=tr("models"), axis=alt.Axis(tickMinStep=1)),
+            color=alt.Color(
+                "status:N",
+                legend=None,
+                scale=alt.Scale(domain=list(status_frame["status"]), range=colours),
+            ),
+            tooltip=[
+                alt.Tooltip("status:N", title=tr("status")),
+                alt.Tooltip("models:Q", title=tr("models")),
+            ],
+        )
+        .properties(height=280),
+        width="stretch",
+    )
 
-    st.subheader("Latency per step")
+    st.subheader(tr("latency"))
     latency_rows = [
         {
-            "step": step,
-            "total (s)": round(overview.step_totals[step], 3),
-            "mean (s)": round(overview.step_means[step], 3),
+            "step": tr(step),
+            "total_s": round(overview.step_totals[step], 3),
+            "mean_s": round(overview.step_means[step], 3),
             "samples": overview.step_counts[step],
         }
         for step in STEP_LATENCY_KEYS
     ]
-    st.dataframe(latency_rows, hide_index=True, width="stretch")
+    _frame(st, latency_rows)
     st.bar_chart(
-        pd.DataFrame(latency_rows),
-        x="step",
-        y="mean (s)",
+        pd.DataFrame([{tr(k): v for k, v in row.items()} for row in latency_rows]),
+        x=tr("step"),
+        y=tr("mean_s"),
+        color=PALETTE["green"],
         height=260,
     )
 
 
 def _render_models(st: Any, rows: list[ModelRow], *, manual: set[str] | None = None) -> None:
     if not rows:
-        st.info("No model rows in this job store.")
+        st.info(tr("no_models"))
         return
 
-    if manual is None:
-        st.caption(
-            f"Optional {MANUAL_MODELS_FILE} not found: the 'Supplied manually' column is hidden."
-        )
-    elif not manual:
-        st.info(f"{MANUAL_MODELS_FILE} is empty: no model is marked as supplied manually.")
-    show_manual = manual is not None
+    if manual is not None and not manual:
+        st.info(tr("manual_empty"))
+    show_attempts = any(row.attempts != 0 for row in rows)
 
     statuses = ["All", *status_options(rows)]
-    chosen = st.selectbox("Status filter", options=statuses, key="status_filter")
+    language = st.session_state.get("language", "fr")
+    chosen = st.selectbox(
+        tr("status_filter"),
+        options=statuses,
+        format_func=lambda code: tr(code, language=language),
+        key="status_filter",
+    )
     visible = filter_model_rows(rows, chosen)
-    st.caption(f"{len(visible)} of {len(rows)} model(s) shown.")
+    st.caption(tr("shown", visible=len(visible), total=len(rows)))
     if not visible:
-        st.info(f"No model has status {chosen} in this job store.")
+        st.info(tr("no_status", status=tr(chosen)))
         return
 
-    body: list[str] = []
+    body: list[list[str]] = []
     for row in visible:
-        badge = ""
-        if row.source_kind in SOURCE_BADGES:
-            badge = (
-                f'<span class="dash-badge {SOURCE_BADGES[row.source_kind]}">'
-                f"{html.escape(row.source_kind)}</span>"
-            )
-        source = html.escape(row.host) if row.host else "—"
+        # A manually supplied PDF has no successful acquisition URL. Never
+        # present its stored failed candidate host as its provenance.
+        source = (
+            _badge("manual")
+            if row.supplied_manually
+            else f"{html.escape(row.host)} {_badge(row.source_kind)}"
+        )
         if not row.pdf_path:
             pdf = "—"
-        elif row.pdf_exists:
-            pdf = html.escape(row.pdf_path)
         else:
-            pdf = html.escape(row.pdf_path) + ' <span class="dash-flag">(missing)</span>'
+            name = row.pdf_path.replace("\\", "/").rsplit("/", 1)[-1]
+            pdf = (
+                f'<span title="{html.escape(row.pdf_path, quote=True)}">{html.escape(name)}</span>'
+            )
+            if not row.pdf_exists:
+                pdf += f' <span class="dash-flag">({html.escape(tr("missing"))})</span>'
         failure = html.escape(row.failure_reason)
         if len(failure) > 120:
             failure = failure[:117] + "…"
-        manual_cell = f"<td>{'yes' if row.supplied_manually else 'no'}</td>" if show_manual else ""
         body.append(
-            "<tr>"
-            f"<td>{html.escape(row.label)}</td>"
-            f"<td>{html.escape(row.status)}</td>"
-            f"<td>{row.attempts}</td>"
-            f"<td>{source}{badge}</td>"
-            f"<td>{pdf}</td>"
-            f'<td class="dash-error-text">{failure or "—"}</td>'
-            f"{manual_cell}"
-            "</tr>"
+            [html.escape(row.label), _badge(row.status)]
+            + ([str(row.attempts)] if show_attempts else [])
+            + [source, pdf, failure or "—"]
         )
 
-    manual_header = "<th>Supplied manually</th>" if show_manual else ""
-    st.markdown(
-        '<table class="dash-table"><thead><tr>'
-        "<th>Model</th><th>Status</th><th>Attempts</th>"
-        "<th>Source</th><th>PDF</th><th>Failure</th>"
-        f"{manual_header}"
-        "</tr></thead><tbody>" + "".join(body) + "</tbody></table>",
-        unsafe_allow_html=True,
+    _table(
+        st,
+        ["model", "status"]
+        + (["attempts"] if show_attempts else [])
+        + ["source", "pdf", "failure"],
+        body,
     )
 
     failures = [row for row in visible if row.failure_reason]
     if failures:
-        st.subheader("Failure reasons")
+        st.subheader(tr("failure_reasons"))
         for row in failures:
-            with st.expander(f"{row.model_id} — {row.status}"):
-                st.text(row.failure_reason)
+            with st.expander(f"{row.model_id} — {tr(row.status)}"):
+                st.markdown(
+                    f'<div style="white-space:pre-wrap;overflow-wrap:anywhere">'
+                    f"{html.escape(row.failure_reason)}</div>",
+                    unsafe_allow_html=True,
+                )
 
 
 def _render_quality(st: Any, jobs: list[JobState]) -> None:
@@ -942,62 +1250,68 @@ def _render_quality(st: Any, jobs: list[JobState]) -> None:
 
     quality = build_quality(jobs)
     if quality.validated_models == 0:
-        st.info(
-            "No validated model in this batch: extraction/validation did not run, "
-            "so per-field coverage cannot be computed."
-        )
+        st.info(tr("no_validation"))
         return
 
     st.caption(
-        f"Coverage = non-NA values / {quality.validated_models} validated model(s) "
-        f"(out of {quality.total_models} models in the batch). Failed models never "
-        "count in the denominator."
+        tr("coverage_caption", validated=quality.validated_models, total=quality.total_models)
     )
     coverage_rows = [
         {
             "field": item.field,
-            "non-NA": item.non_na,
-            "validated models": item.validated_models,
-            "coverage (%)": round(item.coverage * 100, 1),
+            "non_na": item.non_na,
+            "validated_models": item.validated_models,
+            "coverage": round(item.coverage * 100, 1),
         }
         for item in quality.coverage
     ]
-    st.subheader("Per-field coverage")
-    st.bar_chart(pd.DataFrame(coverage_rows), x="field", y="coverage (%)", height=320)
-    st.dataframe(coverage_rows, hide_index=True, width="stretch")
+    st.subheader(tr("field_coverage"))
+    st.bar_chart(
+        pd.DataFrame([{tr(k): v for k, v in row.items()} for row in coverage_rows]),
+        x=tr("field"),
+        y=tr("coverage"),
+        height=320,
+        color=PALETTE["green"],
+    )
+    _frame(st, coverage_rows)
 
     if quality.na_everywhere:
-        st.warning("NA in every validated model: " + ", ".join(quality.na_everywhere))
+        st.warning(tr("all_na", fields=", ".join(quality.na_everywhere)))
     else:
-        st.success("Every field has at least one non-NA value.")
+        st.success(tr("some_values"))
 
-    st.subheader("Warnings")
-    st.caption(f"{quality.warning_total} warning(s) recorded by validation.")
+    st.subheader(tr("warnings"))
+    st.caption(tr("warning_count", count=quality.warning_total))
     if not quality.warnings_by_reason:
-        st.info("No validation warning recorded in this batch.")
+        st.info(tr("no_warnings"))
         return
     left, right = st.columns(2)
     with left:
-        st.markdown("**Grouped by reason**")
-        st.dataframe(
-            [{"reason": reason, "warnings": count} for reason, count in quality.warnings_by_reason],
-            hide_index=True,
-            width="stretch",
+        st.markdown(f"**{tr('by_reason')}**")
+        _table(
+            st,
+            ["reason", "warnings"],
+            [
+                [
+                    html.escape(tr("no_reason") if reason == "(no reason recorded)" else reason),
+                    str(count),
+                ]
+                for reason, count in quality.warnings_by_reason
+            ],
         )
     with right:
-        st.markdown("**Grouped by model**")
-        st.dataframe(
+        st.markdown(f"**{tr('by_model')}**")
+        _frame(
+            st,
             [
                 {"model_id": model_id, "warnings": count}
                 for model_id, count in quality.warnings_by_model
             ],
-            hide_index=True,
-            width="stretch",
         )
 
 
 def _format_ratio_delta(value: float | None) -> str:
-    return "—" if value is None else f"{value * 100:+.1f} pts"
+    return "—" if value is None else tr("ratio_delta", value=value * 100)
 
 
 def _format_int_delta(value: object) -> str:
@@ -1007,151 +1321,142 @@ def _format_int_delta(value: object) -> str:
 
 
 def _render_evaluation(st: Any, eval_folders: list[Path]) -> None:
-    st.subheader("Evaluation results")
+    st.subheader(tr("eval_results"))
     if not eval_folders:
-        st.info(
-            "No evaluation folder found. An evaluation folder is a subfolder of the "
-            f"data folder that contains {EVAL_SUMMARY_FILE}."
-        )
+        st.info(tr("no_eval"))
         return
 
     chosen = st.selectbox(
-        "Evaluation folder",
+        tr("eval_folder"),
         options=eval_folders,
         format_func=lambda path: path.name,
         key="eval_folder",
     )
     try:
         data = load_evaluation(chosen)
-    except (OSError, ValueError) as exc:
-        st.error(f"Cannot read evaluation folder {chosen}: {exc}")
+    except (OSError, ValueError):
+        st.error(tr("eval_unreadable", path=chosen))
         return
 
     overall = data.overall
     metrics = st.columns(4)
-    metrics[0].metric("Precision", format_pct(overall.precision))
-    metrics[1].metric("Recall", format_pct(overall.recall))
-    metrics[2].metric("NA correctness", format_pct(overall.na_correctness))
-    metrics[3].metric("Page accuracy", format_pct(overall.page_accuracy))
+    _metric(metrics[0], "precision", format_pct(overall.precision))
+    _metric(metrics[1], "recall", format_pct(overall.recall))
+    _metric(metrics[2], "na_correctness", format_pct(overall.na_correctness))
+    _metric(metrics[3], "page_accuracy", format_pct(overall.page_accuracy))
     st.caption(
-        f"{data.folder.name}: {len(data.models)} model(s) in {EVAL_MODELS_FILE}, "
-        f"{overall.support} field value(s) in the reference."
+        tr("eval_caption", name=data.folder.name, models=len(data.models), support=overall.support)
     )
 
-    st.subheader("Per-field metrics")
-    st.dataframe(
+    st.subheader(tr("field_metrics"))
+    _frame(
+        st,
         [
             {
-                "field": item.field,
+                "field": tr("OVERALL") if item.field == "OVERALL" else item.field,
                 "support": item.support,
                 "precision": format_pct(item.precision),
                 "recall": format_pct(item.recall),
-                "NA correctness": format_pct(item.na_correctness),
-                "page accuracy": format_pct(item.page_accuracy),
-                "wrong values": item.wrong_values,
+                "na_correctness": format_pct(item.na_correctness),
+                "page_accuracy": format_pct(item.page_accuracy),
+                "wrong_values": item.wrong_values,
                 "warnings": item.warnings,
             }
             for item in data.fields
         ],
-        hide_index=True,
-        width="stretch",
     )
 
-    st.subheader("Wrong values")
+    st.subheader(tr("wrong_values"))
     if data.mismatches:
-        st.dataframe(
+        _frame(
+            st,
             [
                 {
                     "model_id": item.model_id,
                     "field": item.field,
                     "expected": item.expected,
                     "predicted": item.predicted,
-                    "expected page": item.expected_page or "—",
-                    "predicted page": item.predicted_page or "—",
+                    "expected_page": item.expected_page or "—",
+                    "predicted_page": item.predicted_page or "—",
                 }
                 for item in data.mismatches
             ],
-            hide_index=True,
-            width="stretch",
         )
     else:
-        st.info("No wrong value recorded in this evaluation.")
+        st.info(tr("no_wrong"))
 
     ocr = [item for item in data.models if item.ocr_notes]
-    st.subheader("OCR warnings")
+    st.subheader(tr("ocr_warnings"))
     if ocr:
-        st.dataframe(
+        _frame(
+            st,
             [{"model_id": item.model_id, "notes": item.ocr_notes} for item in ocr],
-            hide_index=True,
-            width="stretch",
         )
     else:
-        st.info("No OCR warning recorded in this evaluation.")
+        st.info(tr("no_ocr"))
 
     pages = [item for item in data.models if item.page_selection_note]
-    st.subheader("Page-selection warnings")
+    st.subheader(tr("page_warnings"))
     if pages:
-        st.dataframe(
+        _frame(
+            st,
             [
                 {
                     "model_id": item.model_id,
-                    "pages sent": item.pages_sent,
-                    "note": item.page_selection_note,
+                    "pages_sent": item.pages_sent,
+                    "notes": item.page_selection_note,
                 }
                 for item in pages
             ],
-            hide_index=True,
-            width="stretch",
         )
     else:
-        st.info("No page-selection warning recorded in this evaluation.")
+        st.info(tr("no_page_warnings"))
 
 
 def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> None:
     import pandas as pd
 
-    st.subheader("Pipeline runs")
+    st.subheader(tr("runs"))
+    st.caption(tr("compare_caution"))
     if len(batches) < 2:
-        st.info(
-            "At least two folders with a jobs.sqlite are needed to compare pipeline "
-            f"runs; {len(batches)} found."
-        )
+        st.info(tr("need_runs", count=len(batches)))
     else:
         first_col, second_col = st.columns(2)
         run_a = first_col.selectbox(
-            "Run A",
+            tr("run_a"),
             options=batches,
+            index=_default_index(batches, "baseline_mcu30"),
             format_func=lambda path: path.name,
             key="compare_run_a",
         )
         run_b = second_col.selectbox(
-            "Run B",
+            tr("run_b"),
             options=batches,
-            index=1,
+            index=_default_index(batches, "final_mcu30", 1),
             format_func=lambda path: path.name,
             key="compare_run_b",
         )
         if run_a == run_b:
-            st.info("Run A and Run B are the same folder: pick two different runs.")
+            st.info(tr("same_runs"))
         else:
             try:
                 jobs_a = load_jobs(run_a / "jobs.sqlite")
                 jobs_b = load_jobs(run_b / "jobs.sqlite")
-            except Exception as exc:  # noqa: BLE001 - show a message, never a traceback
-                st.error(f"Cannot read one of the job stores: {type(exc).__name__}: {exc}")
+            except Exception:  # noqa: BLE001 - show a message, never a traceback
+                st.error(tr("unreadable_store", path=f"{run_a} / {run_b}"))
             else:
                 comparison = compare_runs(jobs_a, jobs_b)
-                label_a = f"A — {run_a.name}"
-                label_b = f"B — {run_b.name}"
+                label_a = tr("snapshot_header", side="A", name=run_a.name)
+                label_b = tr("snapshot_header", side="B", name=run_b.name)
                 st.dataframe(
                     [
                         {
-                            "metric": "Models",
+                            tr("metric"): tr("models"),
                             label_a: comparison.first.total_models,
                             label_b: comparison.second.total_models,
                         },
                         {
-                            "metric": "Validated rate",
+                            tr("metric"): tr("validated_rate"),
                             label_a: (
                                 f"{comparison.first.validated_pct:.1f}% "
                                 f"({comparison.first.validated}/"
@@ -1164,27 +1469,27 @@ def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> N
                             ),
                         },
                         {
-                            "metric": "Failed models",
+                            tr("metric"): tr("failed_models"),
                             label_a: comparison.first.failed,
                             label_b: comparison.second.failed,
                         },
                         {
-                            "metric": "Warnings",
+                            tr("metric"): tr("warnings"),
                             label_a: comparison.first.warning_count,
                             label_b: comparison.second.warning_count,
                         },
                         {
-                            "metric": "Errors",
+                            tr("metric"): tr("errors"),
                             label_a: comparison.first.error_count,
                             label_b: comparison.second.error_count,
                         },
                         {
-                            "metric": "Tokens",
+                            tr("metric"): tr("tokens"),
                             label_a: comparison.first.total_tokens,
                             label_b: comparison.second.total_tokens,
                         },
                         {
-                            "metric": "Measured time (s)",
+                            tr("metric"): tr("measured_time"),
                             label_a: round(comparison.first.total_time_s, 2),
                             label_b: round(comparison.second.total_time_s, 2),
                         },
@@ -1192,121 +1497,125 @@ def _render_compare(st: Any, batches: list[Path], eval_folders: list[Path]) -> N
                     hide_index=True,
                     width="stretch",
                 )
-                st.markdown("**Models whose status differs**")
+                st.markdown(f"**{tr('status_differences')}**")
                 if comparison.status_differences:
-                    st.dataframe(
+                    _table(
+                        st,
+                        ["model_id", "run_a", "run_b"],
                         [
-                            {
-                                "model_id": item["model_id"],
-                                label_a: item["status_a"],
-                                label_b: item["status_b"],
-                            }
+                            [
+                                html.escape(item["model_id"]),
+                                _badge(item["status_a"]),
+                                _badge(item["status_b"]),
+                            ]
                             for item in comparison.status_differences
                         ],
-                        hide_index=True,
-                        width="stretch",
                     )
                 else:
-                    st.success("Both runs have the same status for every model.")
+                    st.success(tr("same_status"))
 
-    st.subheader("Evaluation folders")
+    st.subheader(tr("eval_folders"))
     if len(eval_folders) < 2:
-        st.info(
-            "At least two evaluation folders are needed to compare metrics; "
-            f"{len(eval_folders)} found."
-        )
+        st.info(tr("need_evals", count=len(eval_folders)))
         return
     first_col, second_col = st.columns(2)
     eval_a = first_col.selectbox(
-        "Evaluation A",
+        tr("eval_a"),
         options=eval_folders,
         format_func=lambda path: path.name,
         key="compare_eval_a",
     )
     eval_b = second_col.selectbox(
-        "Evaluation B",
+        tr("eval_b"),
         options=eval_folders,
         index=1,
         format_func=lambda path: path.name,
         key="compare_eval_b",
     )
     if eval_a == eval_b:
-        st.info("Evaluation A and B are the same folder: pick two different folders.")
+        st.info(tr("same_evals"))
         return
     try:
         data_a = load_evaluation(eval_a)
         data_b = load_evaluation(eval_b)
-    except (OSError, ValueError) as exc:
-        st.error(f"Cannot read one of the evaluation folders: {exc}")
+    except (OSError, ValueError):
+        st.error(tr("eval_unreadable", path=f"{eval_a} / {eval_b}"))
         return
 
     deltas = compare_eval_fields(data_a, data_b)
-    st.caption(f"Deltas are B — A ({eval_b.name} minus {eval_a.name}).")
+    st.caption(tr("deltas", b=eval_b.name, a=eval_a.name))
     display_rows = []
     for row in deltas:
-        display_rows.append(
-            {
-                "field": row["field"],
-                "precision A": format_pct(row["precision_a"]),
-                "precision B": format_pct(row["precision_b"]),
-                "Δ precision": _format_ratio_delta(row["precision_delta"]),
-                "recall A": format_pct(row["recall_a"]),
-                "recall B": format_pct(row["recall_b"]),
-                "Δ recall": _format_ratio_delta(row["recall_delta"]),
-                "NA A": format_pct(row["na_correctness_a"]),
-                "NA B": format_pct(row["na_correctness_b"]),
-                "Δ NA": _format_ratio_delta(row["na_correctness_delta"]),
-                "page A": format_pct(row["page_accuracy_a"]),
-                "page B": format_pct(row["page_accuracy_b"]),
-                "Δ page": _format_ratio_delta(row["page_accuracy_delta"]),
-                "warnings A": row["warnings_a"],
-                "warnings B": row["warnings_b"],
-                "Δ warnings": _format_int_delta(row["warnings_delta"]),
-            }
-        )
+        display = {tr("field"): tr("OVERALL") if row["field"] == "OVERALL" else row["field"]}
+        for metric in (
+            "precision",
+            "recall",
+            "na_correctness",
+            "page_accuracy",
+            "warnings",
+            "wrong_values",
+        ):
+            is_ratio = metric not in ("warnings", "wrong_values")
+            for side in ("A", "B"):
+                value = row[f"{metric}_{side.lower()}"]
+                display[tr("side_header", metric=tr(metric), side=side)] = (
+                    format_pct(value) if is_ratio else value
+                )
+            display[tr("delta_header", metric=tr(metric))] = (
+                _format_ratio_delta(row[f"{metric}_delta"])
+                if is_ratio
+                else _format_int_delta(row[f"{metric}_delta"])
+            )
+        display_rows.append(display)
     st.dataframe(pd.DataFrame(display_rows), hide_index=True, width="stretch")
 
 
 def _render_proof(st: Any, jobs: list[JobState], folder: Path) -> None:
     by_id = {j.model_id: j for j in jobs}
     model_id = st.selectbox(
-        "Model",
+        tr("model"),
         options=list(by_id),
         format_func=lambda m: f"{by_id[m].manufacturer} {by_id[m].model} ({m})",
+        key="proof_model",
     )
     job = by_id[model_id]
     rows = build_proof_rows(job)
     if not rows:
-        st.info("No extracted values stored for this model (extraction did not run).")
+        st.info(tr("no_values"))
         return
 
-    st.dataframe(
+    headers = ["field", "value", "unit", "page", "snippet", "status", "reason"]
+    _table(
+        st,
+        headers,
         [
-            {
-                PROOF_LABELS["field"]: str(row["field"]),
-                PROOF_LABELS["value"]: display_value(row["value"]),
-                PROOF_LABELS["unit"]: str(row["unit"] or ""),
-                PROOF_LABELS["page"]: "" if row["page"] is None else str(row["page"]),
-                PROOF_LABELS["snippet"]: str(row["snippet"] or ""),
-                PROOF_LABELS["status"]: str(row["status"] or ""),
-                PROOF_LABELS["reason"]: str(row["reason"] or ""),
-            }
+            [
+                _badge(str(row[key]))
+                if key == "status" and row[key]
+                else html.escape(
+                    display_value(row[key])
+                    if key == "value"
+                    else str(row[key])
+                    if row[key] is not None
+                    else ""
+                )
+                for key in headers
+            ]
             for row in rows
         ],
-        hide_index=True,
-        width="stretch",
     )
 
     cited = [row for row in rows if row["page"]]
     if not cited:
-        st.info("No cited page recorded for this model; nothing to render.")
+        st.info(tr("no_page"))
         return
 
-    labels = [f"{row['field']} — page {row['page']}" for row in cited]
+    labels = [tr("page_label", field=row["field"], page=row["page"]) for row in cited]
     index = st.selectbox(
-        "Evidence to display",
+        tr("evidence"),
         options=range(len(cited)),
         format_func=lambda i: labels[i],
+        key="proof_evidence",
     )
     chosen = cited[index]
     page_number = _as_int(chosen["page"])
@@ -1314,55 +1623,68 @@ def _render_proof(st: Any, jobs: list[JobState], folder: Path) -> None:
 
     pdf_path = resolve_pdf_path(job.data.get("pdf_path"), folder)
     if pdf_path is None:
-        st.info("No PDF path recorded for this model.")
+        st.info(tr("no_pdf"))
         return
     if not pdf_path.is_file():
-        st.warning(f"PDF not found on disk: {pdf_path}")
+        st.warning(tr("missing_pdf", path=pdf_path))
         return
 
     png, hits = render_page_png(pdf_path, page_number, snippet)
     if png is None:
-        st.warning(f"Page {page_number} could not be rendered from {pdf_path.name}.")
+        st.warning(tr("page_failed", page=page_number, name=pdf_path.name))
         return
-    st.image(png, caption=f"{pdf_path.name} — page {page_number}", width="stretch")
+    st.image(
+        png, caption=tr("image_caption", name=pdf_path.name, page=page_number), width="stretch"
+    )
     if not snippet:
-        st.caption("No snippet stored for this value; the page is shown without highlight.")
+        st.caption(tr("no_snippet"))
     elif hits == 0:
-        st.caption("The stored snippet was not found on this page; shown without highlight.")
+        st.caption(tr("snippet_missing"))
 
 
 def main() -> None:
     import streamlit as st
 
-    st.set_page_config(page_title="Datasheet batch dashboard", layout="wide")
+    # Read the previous session's selection before configuring the page title.
+    st.set_page_config(page_title=tr("title"), page_icon="📑", layout="wide")
+    with st.sidebar:
+        st.selectbox(
+            tr("language"),
+            options=["fr", "en"],
+            format_func=lambda code: tr(code, language="fr"),
+            key="language",
+        )
     _inject_style()
-    st.title("Batch dashboard")
-    st.caption("Read-only view of jobs.sqlite batches and eval folders: no network, no writes.")
+    st.title(tr("title"))
+    st.caption(tr("readonly"))
+    st.caption(tr("stations"))
 
     default_folder = Path(os.environ.get("DATA_DIR", "data")).expanduser()
     with st.sidebar:
-        st.subheader("Batch")
-        typed = st.text_input("Data folder", value=str(default_folder))
+        st.subheader(tr("batch"))
+        typed = st.text_input(tr("data_folder"), value=str(default_folder), key="data_folder")
         folder = Path(typed.strip() or "data").expanduser()
         batches = find_batch_folders(folder)
         selected: Path | None = None
         if batches:
-            selected = st.selectbox("Job store", options=batches, format_func=lambda p: p.name)
-        st.caption("Subfolders that contain a jobs.sqlite file are listed.")
+            selected = st.selectbox(
+                tr("job_store"),
+                options=batches,
+                format_func=lambda p: p.name,
+                index=_default_index(batches, "final_mcu30"),
+                key="job_store",
+            )
+        st.caption(tr("stores_hint"))
         eval_count = len(find_eval_folders(folder))
-        st.caption(f"Evaluation folders ({EVAL_SUMMARY_FILE}): {eval_count}")
+        st.caption(tr("eval_count", count=eval_count))
 
     if not folder.is_dir():
-        st.info(f"Data folder not found: {folder}. Type another folder in the sidebar.")
+        st.info(tr("missing_folder", path=folder))
         return
 
     eval_folders = find_eval_folders(folder)
     if not batches:
-        st.info(
-            f"No subfolder of {folder} contains a jobs.sqlite file. "
-            "Run a batch first, then reload this page. Evaluation and comparison "
-            "tabs still work when evaluation folders exist."
-        )
+        st.info(tr("no_stores", path=folder))
 
     jobs: list[JobState] = []
     load_error = ""
@@ -1370,23 +1692,25 @@ def main() -> None:
         db_path = selected / "jobs.sqlite"
         try:
             jobs = load_jobs(db_path)
-        except Exception as exc:  # noqa: BLE001 - show a message, never a traceback
-            load_error = f"Cannot read {db_path}: {type(exc).__name__}: {exc}"
+        except Exception:  # noqa: BLE001 - show a message, never a traceback
+            load_error = tr("unreadable_store", path=db_path)
         else:
             if not jobs:
-                load_error = f"{db_path} is empty: no model jobs were recorded."
+                load_error = tr("empty_store", path=db_path)
 
     rules = load_rules()
     if rules is None:
-        st.caption("config/sources.yaml is missing or invalid: source badges show no label.")
+        st.caption(tr("rules_missing"))
     else:
-        st.caption(f"Source rules: {DEFAULT_SOURCES_PATH.name}")
+        st.caption(tr("rules", name=DEFAULT_SOURCES_PATH.name))
 
     manual: set[str] | None = None
     if selected is not None:
         manual = load_manual_models(selected / MANUAL_MODELS_FILE)
 
-    tabs = st.tabs(["Overview", "Models", "Quality", "Proof", "Evaluation", "Compare"])
+    tabs = st.tabs(
+        [tr(key) for key in ("overview", "models", "quality", "proof", "evaluation", "compare")]
+    )
     tab_overview, tab_models, tab_quality, tab_proof, tab_evaluation, tab_compare = tabs
 
     with tab_overview:
@@ -1395,7 +1719,7 @@ def main() -> None:
         elif jobs:
             _render_overview(st, build_overview(jobs))
         elif not batches:
-            st.caption("No job store selected: run a batch to populate the Overview tab.")
+            st.caption(tr("pick_store"))
 
     with tab_models:
         if load_error:
@@ -1404,7 +1728,7 @@ def main() -> None:
             rows = build_model_rows(jobs, rules, folder=selected, manual_ids=manual)
             _render_models(st, rows, manual=manual)
         elif batches:
-            st.info("Pick a job store in the sidebar to list its models.")
+            st.info(tr("pick_store"))
 
     with tab_quality:
         if load_error:
@@ -1412,7 +1736,7 @@ def main() -> None:
         elif jobs:
             _render_quality(st, jobs)
         elif batches:
-            st.info("Pick a job store in the sidebar to compute per-field coverage.")
+            st.info(tr("pick_store"))
 
     with tab_proof:
         if load_error:
@@ -1420,7 +1744,7 @@ def main() -> None:
         elif jobs and selected is not None:
             _render_proof(st, jobs, selected)
         elif batches:
-            st.info("Pick a job store in the sidebar to inspect a proof.")
+            st.info(tr("pick_store"))
 
     with tab_evaluation:
         _render_evaluation(st, eval_folders)
