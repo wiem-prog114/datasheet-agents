@@ -191,9 +191,17 @@ only rendered in memory with PyMuPDF.
 - **Jury-friendly presentation**: wide layout, bordered KPI cards, green/orange/
   red/grey status badges and a light theme in `.streamlit/config.toml`.
   `client.toolbarMode = "minimal"` hides the deployment toolbar button.
-  The sidebar selects `final_mcu30` by default when available.
-- **Overview**: models, % VALIDATED, FAILED, warning/error counts, total tokens,
-  total measured time, a bar chart of statuses, and latency per step.
+  Defaults when present: batch `final2_mcu30`, evaluation `eval_mcu10_v2`,
+  comparisons `final_mcu30 → final2_mcu30` and `eval_mcu10_draftkey → eval_mcu10_v2`;
+  `eval_mcu10_final` is labelled outdated. Field names and known validation/OCR
+  messages are shown in readable French (English mode and raw data unchanged).
+- **Overview** (computed from `jobs.sqlite`): submitted, validated (%), failed,
+  not found, non-NA values, overall coverage (non-NA / validated × fields),
+  distinct flagged values, validation warning records, ERROR issues and
+  **recorded** tokens (cached answers keep their original token counts). With a
+  `manual_models.txt`: acquisition breakdown (automatic retained / supplied
+  manually / not acquired) and document-identity caveats. Horizontal bar charts
+  of statuses and mean latency per step.
 - **Models**: one row per model with translated status badges; attempts are
   hidden when all are zero. Source hosts carry an official / aggregator / other
   badge from `config/sources.yaml`. For ids in `data/<run>/manual_models.txt`,
@@ -214,9 +222,12 @@ only rendered in memory with PyMuPDF.
 - **Evaluation**: pick any subfolder of the data folder that contains
   `eval_summary.csv` and read the files written by `eval/runner`
   (`eval_summary.csv`, `eval_models.csv`, `eval_mismatches.csv`). Shows overall
-  precision, recall, NA correctness and page accuracy, the per-field table, the
-  wrong values (expected, predicted, expected and predicted pages), and the OCR
-  and page-selection warnings. Without such a folder it says so.
+  official runner results (precision, recall, NA correctness, page accuracy with
+  their counts), the per-field table and the wrong values. Supplementary
+  hand-calculated scores (ambiguous cells excluded, accepted architecture
+  formulations) appear in a separate section only for folders declared in
+  `config/eval_supplement.yaml` whose runner files match the declared decisions.
+  OCR and page-selection notes are in an expander. Without such a folder it says so.
 - **Compare**: two independent comparisons. (a) Two pipeline runs (folders with
   `jobs.sqlite`): validated rate, failed models, warnings, errors, tokens and
   measured time side by side, plus the models whose status differs (a model
@@ -224,8 +235,12 @@ only rendered in memory with PyMuPDF.
   deltas per field (precision, recall, NA correctness, page accuracy, warnings
   and wrong values), for example `data/eval_mcu10_draftkey` against
   `data/eval_mcu10_v2`.
-  Run A defaults to `baseline_mcu30` and B to `final_mcu30` when available.
-  A caption cautions that different model counts are not like-for-like.
+  The evaluation comparison is split into three narrow tables (precision/recall,
+  NA/pages, wrong values/warnings). A caption cautions that different model
+  counts are not like-for-like.
+
+Tables are escaped HTML and charts are Vega-Lite specs fed with Arrow data: the
+dashboard never imports pandas, which Windows Smart App Control can block.
 
 Missing or empty folders, stores without jobs, missing or empty
 `manual_models.txt`, missing evaluation files, missing PDFs, out-of-range pages
@@ -240,3 +255,27 @@ Phase 1 (Person A): CleaningAgent, SearchAgent, DownloadAgent, HTTP downloader,
 search cache, pipeline + CLI, acquisition CSV.
 Full chain (Person A): `run` command chaining acquisition with extraction and
 validation, long-format CSV + Excel report, resumable job states.
+
+Final results (microcontroller profile, details in `docs/results/`):
+
+- `final2_mcu30` (30 models): 29 VALIDATED, 1 FAILED (MSP432P401R not acquired);
+  142 non-NA values, coverage 54.4% (142/261 over validated models); 65 flagged
+  values (68 warning records), 0 ERROR; 552,308 recorded tokens. Documents: 13
+  automatic acquisitions retained, 16 supplied manually, 1 not acquired.
+  `VALIDATED` means the checks ran, not that every value is correct.
+- Evaluation on 10 verified models (`eval_mcu10_v2`, runner output): precision
+  69.2% (27/39), recall 35.5% (27/76), NA correctness 57.1%, page accuracy 51.5%.
+  Supplementary hand calculations are in `docs/results/eval_annex.md`.
+- Tests: `python -m pytest` gives 228 passed, 5 skipped (local PDFs and the
+  Tesseract binary not present). Known limits: OCR not tested on real scans, at
+  most 15 pages per document sent to the LLM.
+
+Launch (repo root, PowerShell):
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run ui/dashboard.py   # batch dashboard
+.\.venv\Scripts\python.exe -m streamlit run ui/app.py         # single-PDF extraction
+```
+
+Keep `data/final2_mcu30` frozen: `orchestrator report` rewrites `report.md` in the
+folder it is given, so run it on a copy.

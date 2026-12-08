@@ -1,0 +1,48 @@
+# Supplementary (hand-calculated) scoring decisions shown by ui/dashboard.py.
+#
+# These are NOT runner output. The official scores stay the ones written by
+# eval/runner.py. Every decision below is documented, with its justification, in
+# docs/results/eval_annex.md (sections B and C).
+#
+# The dashboard shows the supplementary scores for an evaluation folder only if
+# that folder is listed here AND the decisions match its runner files: each
+# accepted mismatch must be in eval_mismatches.csv, and the excluded cells must not
+# exceed the runner's fp/tn counts.
+#
+# ambiguous_cells: reference NA under rule 7 (several valid values for the bare model
+#   name). runner_class is INFERRED from aggregate counts (annex section C): the
+#   runner does not write per-cell predictions.
+# accepted_mismatches: architecture wordings accepted by the students. The field
+#   asks for the CPU architecture; core count and bit width are not required.
+
+evaluations:
+  eval_mcu10_v2:
+    source: docs/results/eval_annex.md
+    ambiguous_cells:
+      - {model_id: raspberry-pi__rp2040, field: supply_voltage_min_v, runner_class: fp}
+      - {model_id: raspberry-pi__rp2040, field: supply_voltage_max_v, runner_class: fp}
+      - {model_id: raspberry-pi__rp2350, field: supply_voltage_min_v, runner_class: tn}
+      - {model_id: raspberry-pi__rp2350, field: supply_voltage_max_v, runner_class: tn}
+      - {model_id: raspberry-pi__rp2350, field: gpio_count, runner_class: tn}
+      - {model_id: nordic-semiconductor__nrf52840, field: supply_voltage_max_v, runner_class: fp}
+    accepted_mismatches:
+      - model_id: espressif__esp32-s3
+        field: architecture
+        fr: "même cœur (Xtensa LX7) ; seul le nombre de cœurs manque"
+        en: "same core (Xtensa LX7); only the core count is missing"
+      - model_id: espressif__esp32-c3
+        field: architecture
+        fr: "même architecture (RISC-V 32 bits) ; seul « single-core » manque"
+        en: "same architecture (32-bit RISC-V); only 'single-core' is missing"
+      - model_id: raspberry-pi__rp2040
+        field: architecture
+        fr: "même cœur (Cortex-M0+) ; seul le nombre de cœurs manque"
+        en: "same core (Cortex-M0+); only the core count is missing"
+      - model_id: microchip__atmega328p
+        field: architecture
+        fr: "AVR est la bonne architecture ; moins détaillé (8 bits, RISC absents)"
+        en: "AVR is the right architecture; less detailed (8-bit, RISC missing)"
+      - model_id: microchip__atmega2560
+        field: architecture
+        fr: "AVR est la bonne architecture ; moins détaillé (8 bits, RISC absents)"
+        en: "AVR is the right architecture; less detailed (8-bit, RISC missing)"

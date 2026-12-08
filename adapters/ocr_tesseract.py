@@ -2,17 +2,36 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
+from types import ModuleType
 
 import pymupdf
-import pytesseract
 
 DEFAULT_WINDOWS_TESSERACT = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+
+log = logging.getLogger(__name__)
 
 
 class OCRError(RuntimeError):
     """Raised when Tesseract is unavailable or fails to OCR a PDF page."""
+
+
+def load_pytesseract() -> ModuleType:
+    """Import ``pytesseract`` only when OCR is actually needed.
+
+    ``pytesseract`` imports pandas at module level and only tolerates a *missing*
+    pandas. A pandas that is installed but fails to load (e.g. a DLL blocked by
+    Windows Smart App Control) raises ``ImportError``, which previously crashed
+    every module importing this adapter (CLI, UI, tests). The failure is now
+    reported as ``OCRError`` and OCR is treated as unavailable.
+    """
+    try:
+        import pytesseract
+    except ImportError as exc:
+        raise OCRError(f"pytesseract could not be imported: {exc}") from exc
+    return pytesseract
 
 
 def resolve_tesseract_cmd(tesseract_cmd: str | Path | None = None) -> str | None:
@@ -56,8 +75,15 @@ class TesseractOCRProvider:
         return resolve_tesseract_cmd(self._explicit_cmd)
 
     def is_available(self) -> bool:
-        """Return True when the Tesseract executable can be located."""
-        return self.tesseract_cmd is not None
+        """True when the Tesseract executable is found and pytesseract can be imported."""
+        if self.tesseract_cmd is None:
+            return False
+        try:
+            load_pytesseract()
+        except OCRError as exc:
+            log.warning("OCR unavailable: %s", exc)
+            return False
+        return True
 
     def ocr_page(self, path: Path, page: int, *, languages: tuple[str, ...] = ("eng",)) -> str:
         """Render 1-based ``page`` of ``path`` via PyMuPDF and run Tesseract OCR."""
@@ -71,6 +97,7 @@ class TesseractOCRProvider:
             raise ValueError(f"page number must be >= 1, got {page}")
 
         lang_str = "+".join(languages) if languages else "eng"
+        pytesseract = load_pytesseract()  # OCRError with an explicit reason if unusable
         try:
             with pymupdf.open(pdf_path) as doc:
                 if page > doc.page_count:
