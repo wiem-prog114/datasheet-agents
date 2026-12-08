@@ -1,0 +1,268 @@
+﻿model_id;field;value;unit;page;snippet;status;reason;source_file
+espressif__esp32-s3;architecture;Xtensa 32-bit LX7;;1;Xtensa® 32-bit LX7 dual-core microprocessor;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;max_clock_mhz;240;MHz;38;512 KB on-chip SRAM: for data and instructions, running at a configurable frequency of up to 240 MHz;WARNING;"quoted row has different values across columns; manual review needed to confirm model column; quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;ram_kb;512;KB;38;512 KB on-chip SRAM: for data and instructions;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;gpio_count;45;;1;45 GPIOs;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;package;QFN56;;1;QFN56 (7×7 mm) Package;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-s3;operating_temp_max_c;105;°C;13;ESP32-S3 | — | — | –40∼105°C | 3.3V/1.8V | v0.1/v0.2;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-S3.pdf
+espressif__esp32-c3;architecture;RISC-V 32-bit;;2;"RISC-V 32-bit
+Microprocessor";OK;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;package;QFN32;;1;QFN32 (5×5 mm) package;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+espressif__esp32-c3;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C3.pdf
+raspberry-pi__rp2040;architecture;ARM Cortex-M0+;;27;The RP2040 processor subsystem consists of two Arm Cortex-M0+ processors;OK;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;supply_voltage_min_v;1.62;V;599;IOVDDa | Digital IO | 1.62 | 1.8 / 3.3 | 3.63 | V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;supply_voltage_max_v;3.63;V;599;IOVDDa | Digital IO | 1.62 | 1.8 / 3.3 | 3.63 | V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;gpio_count;36;;27;GPIO ×36;OK;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;package;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2040;operating_temp_max_c;85;°C;592;Ambient Temperature | T C | −40 | ← | 85 | °C | ←;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Raspberry-Pi_RP2040.pdf
+raspberry-pi__rp2350;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;package;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+raspberry-pi__rp2350;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Raspberry-Pi_RP2350.pdf
+stmicroelectronics__stm32f103c8;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;max_clock_mhz;72;MHz;1;72 MHz maximum frequency;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;flash_kb;64;KB;10;Flash - Kbytes 64 128;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;ram_kb;20;KB;10;SRAM - Kbytes 20 20;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;supply_voltage_min_v;2.0;V;38;VDD Standard operating voltage - 2 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;supply_voltage_max_v;3.6;V;38;VDD Standard operating voltage - 2 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f103c8;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F103C8.pdf
+stmicroelectronics__stm32f407vg;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;max_clock_mhz;168;MHz;1;frequency up to 168 MHz;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;flash_kb;1024;KB;1;Up to 1 Mbyte of flash memory;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;supply_voltage_min_v;1.8;V;1;1.8 V to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;supply_voltage_max_v;3.6;V;1;1.8 V to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+stmicroelectronics__stm32f407vg;operating_temp_max_c;105;°C;14;The STM32F405xx and STM32F407xx family operates in the –40 to +105 °C temperature range;WARNING;"quote contains family/ceiling phrasing ('family'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32F407VG.pdf
+microchip__atmega328p;architecture;AVR;;1;High Performance, Low Power AVR® 8-Bit Microcontroller Family;WARNING;"quote contains family/ceiling phrasing ('family'); verify value applies to target model";data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;flash_kb;32;KB;16;ATmega328P | 32KBytes;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;gpio_count;23;;2;23 Programmable I/O Lines;OK;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;package;28-pin SPDIP, 32-lead TQFP, 28-pad VQFN and 32-pad VQFN;;2;28-pin SPDIP, 32-lead TQFP, 28-pad VQFN and 32-pad VQFN;OK;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega328p;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega328P.pdf
+microchip__atmega2560;architecture;AVR;;1;High Performance, Low Power AVR® 8-Bit Microcontroller;OK;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;flash_kb;256;KB;1;64K/128K/256KBytes of In-System Self-Programmable Flash;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;ram_kb;8;KB;1;8Kbytes Internal SRAM;OK;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;gpio_count;86;;1;54/86 Programmable I/O Lines (ATmega1281/2561, ATmega640/1280/2560);WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;package;100-lead TQFP, 100-ball CBGA;;1;100-lead TQFP, 100-ball CBGA (ATmega640/1280/2560);OK;;data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+microchip__atmega2560;operating_temp_max_c;85;°C;1;-40C to 85C Industrial;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATmega2560.pdf
+nordic-semiconductor__nrf52840;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;flash_kb;1024;KB;2;1 MB flash and 256 kB RAM;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;ram_kb;256;KB;2;1 MB flash and 256 kB RAM;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;supply_voltage_min_v;1.7;V;2;1.7 V to 5.5 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;supply_voltage_max_v;5.5;V;2;1.7 V to 5.5 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;gpio_count;48;;2;48 general purpose I/O pins;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;package;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+nordic-semiconductor__nrf52840;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52840.pdf
+texas-instruments__msp430g2553;architecture;16-bit RISC;;1;16-Bit RISC Architecture;OK;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;package;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+texas-instruments__msp430g2553;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_MSP430G2553.pdf
+microchip__atmega168pa;architecture;AVR;;1;High Performance, Low Power AVR® 8-Bit Microcontroller Family;WARNING;"quote contains family/ceiling phrasing ('family'); verify value applies to target model";data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;flash_kb;16;KB;16;ATmega168PA | 16KBytes;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;gpio_count;23;;2;23 Programmable I/O Lines;OK;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;package;28-pin SPDIP, 32-lead TQFP, 28-pad VQFN and 32-pad VQFN;;2;28-pin SPDIP, 32-lead TQFP, 28-pad VQFN and 32-pad VQFN;OK;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__atmega168pa;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATmega168PA.pdf
+microchip__attiny85;architecture;AVR;;1;High Performance, Low Power AVR® 8-Bit Microcontroller;OK;;data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;max_clock_mhz;20;MHz;1;ATtiny25/45/85: 0 – 10 MHz @ 2.7 - 5.5V, 0 - 20 MHz @ 4.5 - 5.5V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;flash_kb;8;KB;150;ATtiny85 | 4K words (8K bytes);WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;supply_voltage_min_v;1.8;V;1;1.8 - 5.5V for ATtiny25V/45V/85V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;supply_voltage_max_v;5.5;V;1;1.8 - 5.5V for ATtiny25V/45V/85V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;package;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__attiny85;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATtiny85.pdf
+microchip__pic16f877a;architecture;RISC;;1;High-Performance RISC CPU:;OK;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;max_clock_mhz;20;MHz;1;Operating speed: DC – 20 MHz clock input;OK;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;supply_voltage_min_v;4.0;V;175;16F87XA 4.0 — 5.5 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;supply_voltage_max_v;5.5;V;175;16F87XA 4.0 — 5.5 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;package;40-pin PDIP, 44-pin PLCC, 44-pin TQFP, 44-pin QFN;;5;40-pin PDIP 44-pin PLCC 44-pin TQFP 44-pin QFN;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic16f877a;operating_temp_max_c;125;°C;175;-40°C  TA  +125°C for extended;OK;;data\final2_mcu30\pdfs\Microchip_PIC16F877A.pdf
+microchip__pic18f4550;architecture;PIC18;;1;PIC18F2455/2550/4455/4550 Data Sheet;OK;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;max_clock_mhz;48;MHz;11;Operating Frequency | DC – 48 MHz | DC – 48 MHz | DC – 48 MHz | DC – 48 MHz;OK;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;flash_kb;32;KB;3;PIC18F4550 | 32K;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;gpio_count;35;;3;PIC18F4550 | 32K | 16384 | 2048 | 256 | 35;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;package;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__pic18f4550;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_PIC18F4550.pdf
+microchip__atsamd21g18a;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;flash_kb;256;KB;1;256/128/64/32/16 KB in-system self-programmable Flash;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;ram_kb;32;KB;1;32/16/8/4 KB SRAM Memory;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;supply_voltage_min_v;1.62;V;2;– SAM D21: 1.62V – 3.63V;OK;;data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;supply_voltage_max_v;3.63;V;2;– SAM D21: 1.62V – 3.63V;OK;;data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;gpio_count;52;;2;– Up to 52 programmable I/O pins;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;package;"64-pin TQFP, QFN, UFBGA; 48-pin TQFP, QFN; 45-pin WLCSP; 35-pin WLCSP; 32-pin TQFP, QFN";;2;"– 64-pin TQFP, QFN, UFBGA
+– 48-pin TQFP, QFN
+– 45-pin WLCSP
+– 35-pin WLCSP
+– 32-pin TQFP, QFN";OK;;data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+microchip__atsamd21g18a;operating_temp_max_c;125;°C;2;– SAM D21 AEC-Q100 Grade 1 (-40°C to 125°C);WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Microchip_ATSAMD21G18A.pdf
+stmicroelectronics__stm32f030f4p6;architecture;Arm Cortex-M0;;9;The STM32F030x4/x6/x8/xC microcontrollers incorporate the high-performance Arm® Cortex®-M0 32-bit RISC core;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f030f4p6;operating_temp_max_c;85;°C;10;Ambient operating temperature: -40°C to 85°C;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F030F4P6.pdf
+stmicroelectronics__stm32f446re;architecture;Arm Cortex-M4;;13;The STM32F446xC/E devices are based on the high-performance Arm® Cortex®-M4 32-bit RISC core;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32f446re;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F446RE.pdf
+stmicroelectronics__stm32l053r8;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;max_clock_mhz;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32l053r8;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32L053R8.pdf
+stmicroelectronics__stm32g431kb;architecture;Arm Cortex-M4;;1;Arm® Cortex®-M4 32-bit MCU+FPU;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;max_clock_mhz;170;MHz;15;Max. CPU frequency 170 MHz;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;flash_kb;128;KB;1;up to 128 KB Flash;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;ram_kb;32;KB;1;32 KB SRAM;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;supply_voltage_min_v;1.71;V;15;Operating voltage 1.71 V to 3.6 V;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;supply_voltage_max_v;3.6;V;15;Operating voltage 1.71 V to 3.6 V;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;package;LQFP32/ UFQFPN32;;15;Packages LQFP32/ UFQFPN32;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32g431kb;operating_temp_max_c;125;°C;13;The devices operate in the -40 to +85 °C (+105 °C junction) and -40 to +125 °C (+130 °C junction) temperature ranges;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32G431KB.pdf
+stmicroelectronics__stm32h743vi;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;max_clock_mhz;480;MHz;1;frequency up to 480 MHz;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;flash_kb;2048;KB;1;Up to 2 Mbytes of flash memory;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;ram_kb;1024;KB;1;Up to 1 Mbyte of RAM;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;supply_voltage_min_v;1.62;V;1;1.62 to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;supply_voltage_max_v;3.6;V;1;1.62 to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;gpio_count;168;;1;Up to 168 I/O ports with interrupt capability;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;package;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32h743vi;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32H743VI.pdf
+stmicroelectronics__stm32f405rg;architecture;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;max_clock_mhz;168;MHz;1;frequency up to 168 MHz;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;flash_kb;1024;KB;1;Up to 1 Mbyte of flash memory;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;supply_voltage_min_v;1.8;V;1;1.8 V to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;supply_voltage_max_v;3.6;V;1;1.8 V to 3.6 V application supply and I/Os;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;gpio_count;51;;16;GPIOs 51;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;package;LQFP64;;16;Package LQFP64;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+stmicroelectronics__stm32f405rg;operating_temp_max_c;105;°C;16;Ambient temperatures: –40 to +85 °C /–40 to +105 °C;OK;;data\final2_mcu30\pdfs\STMicroelectronics_STM32F405RG.pdf
+texas-instruments__tm4c123gh6pm;architecture;ARM Cortex-M4F;;46;ARM Cortex-M4F processor core;OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;max_clock_mhz;80;MHz;46;"80-MHz operation; 100 DMIPS performance";WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;flash_kb;256;KB;46;256 KB single-cycle Flash memory;OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;ram_kb;32;KB;46;32 KB single-cycle SRAM;OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;gpio_count;43;;48;GPIOs (43);OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;package;64-pin LQFP;;46;64-pin LQFP;OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+texas-instruments__tm4c123gh6pm;operating_temp_max_c;105;°C;46;Extended (-40°C to 105°C) temperature range;OK;;data\final2_mcu30\pdfs\Texas-Instruments_TM4C123GH6PM.pdf
+nordic-semiconductor__nrf52832;architecture;ARM Cortex-M4;;1;Arm® Cortex®-M4 32-bit processor with FPU, 64 MHz;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;max_clock_mhz;64;MHz;1;Arm® Cortex®-M4 32-bit processor with FPU, 64 MHz;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;flash_kb;512;KB;24;nRF52832-QFAA | 64 kB | 512 kB;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;ram_kb;64;KB;24;nRF52832-QFAA | 64 kB | 512 kB;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;supply_voltage_min_v;1.7;V;1;1.7 V–3.6 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;supply_voltage_max_v;3.6;V;1;1.7 V–3.6 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;gpio_count;32;;1;32 general purpose I/O pins;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;package;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf52832;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF52832.pdf
+nordic-semiconductor__nrf5340;architecture;Arm Cortex-M33;;2;Application core ® ® ® • Arm Cortex-M33 with TrustZone technology;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;max_clock_mhz;128;MHz;2;128 MHz or 64 MHz operation;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;flash_kb;1024;KB;2;1 MB flash and 512 kB low leakage RAM;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;ram_kb;512;KB;2;1 MB flash and 512 kB low leakage RAM;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;supply_voltage_min_v;1.7;V;2;1.7 V to 5.5 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;supply_voltage_max_v;5.5;V;2;1.7 V to 5.5 V supply voltage range;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;gpio_count;48;;2;48 general purpose I/O pins;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;package;NA;;;;NA;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+nordic-semiconductor__nrf5340;operating_temp_max_c;105;°C;2;Operating temperature from -40°C to 105°C;OK;;data\final2_mcu30\pdfs\Nordic-Semiconductor_nRF5340.pdf
+espressif__esp8266ex;architecture;Tensilica L106 32-bit;;15;ESP8266EX is embedded with Tensilica L106 32-bit micro controller (MCU);OK;;data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;max_clock_mhz;160;MHz;15;The CPU clock speed is 80MHz. It can also reach a maximum value of 160MHz.;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;ram_kb;50;KB;15;RAM size is around 50 KB;OK;;data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;supply_voltage_min_v;3.0;V;13;Working Voltage Value 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;supply_voltage_max_v;3.6;V;13;Working Voltage Value 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;gpio_count;17;;17;There are up to 17 GPIO pins.;WARNING;"quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;package;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp8266ex;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP8266EX.pdf
+espressif__esp32-s2;architecture;Xtensa single-core 32-bit LX7;;2;ESP32-S2 or ESP32-S2R2 embedded, Xtensa® single-core 32-bit LX7 microprocessor;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;max_clock_mhz;240;MHz;2;Xtensa® single-core 32-bit LX7 microprocessor, up to 240 MHz;WARNING;"quoted row has different values across columns; manual review needed to confirm model column; quote contains family/ceiling phrasing ('up to'); verify value applies to target model";data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;flash_kb;4096;KB;3;ESP32-S2-SOLO-N4 (End of life) 4 MB (Quad SPI);OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;ram_kb;320;KB;2;320 KB SRAM;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;supply_voltage_min_v;3.0;V;15;VDD33 Power supply voltage 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;supply_voltage_max_v;3.6;V;15;VDD33 Power supply voltage 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;gpio_count;36;;1;36 GPIOs, rich set of peripherals;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;package;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-s2;operating_temp_max_c;105;°C;15;105 °C version 105;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-S2.pdf
+espressif__esp32-c6;architecture;RISC-V;;2;It consists of a high-performance (HP) 32-bit RISC-V processor, an low-power (LP) 32-bit RISC-V processor;OK;;data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;max_clock_mhz;160;MHz;67;Modem-sleep 2, 3 160 CPU is running 27 38;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;flash_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;ram_kb;NA;;;;NA;;data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;supply_voltage_min_v;3.0;V;64;VDDA1, VDDA2, VDDA3P3 Recommended input voltage 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;supply_voltage_max_v;3.6;V;64;VDDA1, VDDA2, VDDA3P3 Recommended input voltage 3.0 3.3 3.6 V;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;gpio_count;30;;4;• 30 GPIOs (QFN40), or 22 GPIOs (QFN32);WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;package;QFN40;;13;ESP32-C6 — 3 –40 ∼105 °C QFN40 (5×5 mm);WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+espressif__esp32-c6;operating_temp_max_c;105;°C;13;ESP32-C6 — 3 –40 ∼105 °C;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Espressif_ESP32-C6.pdf
+nxp__lpc1768;architecture;ARM Cortex-M3;;1;The LPC1769/68/67/66/65/64/63 are ARM Cortex-M3 based microcontrollers;OK;;data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;max_clock_mhz;100;MHz;4;LPC1768FBD100 | LPC1768FBD100/CP32 | 512 | 32 | 16 | 16 | 64 | yes | Device/Host/OTG | 2 | yes | yes | 70 | 100;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;flash_kb;512;KB;4;LPC1768FBD100 | LPC1768FBD100/CP32 | 512 | 32 | 16 | 16 | 64 | yes | Device/Host/OTG | 2 | yes | yes | 70 | 100;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;ram_kb;64;KB;4;LPC1768FBD100 | LPC1768FBD100/CP32 | 512 | 32 | 16 | 16 | 64 | yes | Device/Host/OTG | 2 | yes | yes | 70 | 100;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;gpio_count;70;;4;LPC1768FBD100 | LPC1768FBD100/CP32 | 512 | 32 | 16 | 16 | 64 | yes | Device/Host/OTG | 2 | yes | yes | 70 | 100;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;package;NA;;;;NA;;data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+nxp__lpc1768;operating_temp_max_c;85;°C;56;Tamb = −40 °C to +85 °C, unless otherwise specified.;OK;;data\final2_mcu30\pdfs\NXP_LPC1768.pdf
+infineon__xmc4500;architecture;ARM Cortex-M4;;1;"ARM® Cortex®-M4
+32-bit processor core";OK;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;max_clock_mhz;120;MHz;43;System Frequency fSYS SR – – 120 MHz;OK;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;flash_kb;1024;KB;4;1024 KB on-chip Flash Memory with 4 KB instruction cache;WARNING;"quoted row has different values across columns; manual review needed to confirm model column";data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;ram_kb;160;KB;6;XMC4500-E144x1024 PG-LFBGA-144 1024 160;OK;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;supply_voltage_min_v;NA;;;;NA;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;supply_voltage_max_v;NA;;;;NA;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;gpio_count;NA;;;;NA;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;package;NA;;;;NA;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
+infineon__xmc4500;operating_temp_max_c;NA;;;;NA;;data\final2_mcu30\pdfs\Infineon_XMC4500.pdf
