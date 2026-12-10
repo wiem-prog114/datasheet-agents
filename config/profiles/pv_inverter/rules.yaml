@@ -30,6 +30,74 @@ ranges:
     unit: null
     min: 1
     max: 64
+  idc_max_mppt1:
+    unit: A
+    min: 0
+    max: 100
+  idc_max_mppt2:
+    unit: A
+    min: 0
+    max: 100
+  idc_max_mppt3:
+    unit: A
+    min: 0
+    max: 100
+  idc_max_mppt4:
+    unit: A
+    min: 0
+    max: 100
+  isc_max_mppt1:
+    unit: A
+    min: 0
+    max: 200
+  isc_max_mppt2:
+    unit: A
+    min: 0
+    max: 200
+  isc_max_mppt3:
+    unit: A
+    min: 0
+    max: 200
+  isc_max_mppt4:
+    unit: A
+    min: 0
+    max: 200
+  inputs_per_mppt1:
+    unit: null
+    min: 1
+    max: 16
+  inputs_per_mppt2:
+    unit: null
+    min: 1
+    max: 16
+  inputs_per_mppt3:
+    unit: null
+    min: 1
+    max: 16
+  inputs_per_mppt4:
+    unit: null
+    min: 1
+    max: 16
+  min_mppt_voltage:
+    unit: V
+    min: 0
+    max: 2000
+  max_mppt_voltage:
+    unit: V
+    min: 0
+    max: 2000
+  dc_input_voltage_min:
+    unit: V
+    min: 0
+    max: 2000
+  dc_input_voltage_max:
+    unit: V
+    min: 0
+    max: 2000
+  max_ac_current:
+    unit: A
+    min: 0
+    max: 500
   max_efficiency:
     unit: "%"
     min: 50

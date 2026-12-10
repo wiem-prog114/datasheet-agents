@@ -30,6 +30,7 @@ from domain.models import (
     ModelRecord,
     PageContent,
 )
+from domain.schema import ExtractionSchema, FieldType
 from ports.storage import Storage
 
 Step = Callable[[JobState, CleanedModel], None]
@@ -441,4 +442,96 @@ def summary_rows(jobs: list[JobState]) -> list[dict[str, object]]:
         "latency.validation_s",
         round(sum(float(job.data.get("validation_latency_s", 0)) for job in jobs), 3),
     )
+    return rows
+
+
+# --------------------------------------------------------- wide Excel template
+
+_MPPT_COLUMN_PREFIXES = ("IdcMaxMppt", "IscMaxMppt", "NbEntreesMppt")
+_CSV_COLUMNS = ("Marque", "Reference", "PuissanceAcW", "DateFinValidite")
+
+
+def _template_cell(value: Any, field_type: FieldType) -> Any:
+    """Convert a stored value to an Excel cell, keeping unsupported values blank."""
+    if value is None or value == NA:
+        return None
+    if field_type in (FieldType.NUMBER, FieldType.INTEGER):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None  # e.g. a slash pair such as "230/400": choose nothing
+        if field_type is FieldType.INTEGER and isinstance(value, float):
+            return int(value) if value.is_integer() else None
+        return value
+    if field_type is FieldType.DATE:
+        return value.isoformat() if hasattr(value, "isoformat") else value
+    return value
+
+
+def _mppt_values(row: dict[str, Any], index: int) -> tuple[Any, ...]:
+    return tuple(row.get(f"{prefix}{index}") for prefix in _MPPT_COLUMN_PREFIXES)
+
+
+def _clear_mppt(row: dict[str, Any], index: int) -> None:
+    for prefix in _MPPT_COLUMN_PREFIXES:
+        row.pop(f"{prefix}{index}", None)
+
+
+def _collapse_identical_mppts(row: dict[str, Any]) -> None:
+    """Apply the template rule: identical MPPTs are stored once, in Mppt1 columns.
+
+    The import expands Mppt1 to the following MPPTs. MPPT 2..4 are therefore only
+    written when their values differ from MPPT 1 (or when MPPT 1 is unknown).
+    """
+    declared = row.get("NbMppt")
+    if isinstance(declared, bool) or not isinstance(declared, int) or declared < 1:
+        declared = max(
+            (i for i in range(1, 5) if any(v is not None for v in _mppt_values(row, i))),
+            default=1,
+        )
+    for index in range(2, 5):
+        if index > declared:
+            _clear_mppt(row, index)
+
+    base = _mppt_values(row, 1)
+    if not any(v is not None for v in base):
+        return
+    if all(_mppt_values(row, index) == base for index in range(2, declared + 1)):
+        for index in range(2, 5):
+            _clear_mppt(row, index)
+
+
+def template_rows(jobs: list[JobState], schema: ExtractionSchema) -> list[dict[str, Any]]:
+    """Wide rows keyed by the exact Excel template headers.
+
+    Manufacturer, reference, AC power and validity date come from the input CSV
+    (via the CleaningAgent), never from the LLM. Extracted values are added only
+    when the schema field declares a template ``column``; NA stays blank.
+    """
+    mapped = [(spec.column, spec) for spec in schema.fields if spec.column]
+    if len({column for column, _ in mapped}) != len(mapped):
+        raise ValueError("several schema fields map to the same template column")
+
+    rows: list[dict[str, Any]] = []
+    for job in jobs:
+        cleaned = job.data.get("cleaned", {})
+        values = _final_values(job)
+        row: dict[str, Any] = {
+            "Marque": cleaned.get("manufacturer") or job.manufacturer,
+            "Reference": cleaned.get("model") or job.model,
+            "PuissanceAcW": cleaned.get("ac_power_w"),
+        }
+        valid_until = cleaned.get("acceptance_valid_until")
+        row["DateFinValidite"] = (
+            valid_until.isoformat() if hasattr(valid_until, "isoformat") else valid_until
+        )
+        for column, spec in mapped:
+            if column in _CSV_COLUMNS:
+                continue
+            entry = values.get(spec.name)
+            if not isinstance(entry, dict):
+                continue
+            cell = _template_cell(entry.get("value"), spec.type)
+            if cell is not None:
+                row[column] = cell
+        _collapse_identical_mppts(row)
+        rows.append(row)
     return rows

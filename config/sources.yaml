@@ -38,6 +38,10 @@ official_domains:
   SMA:
     - sma.de
     - sma-solar.com
+  AFORE:
+    - aforenergy.com
+  SolaX:
+    - solaxpower.com
 
 # Alternate manufacturer spellings from the input CSV -> official_domains key.
 aliases:
@@ -56,6 +60,11 @@ aliases:
   SMA Solar Technology: SMA
   SMA Solar Technology AG: SMA
   Huawei Technologies: Huawei
+  Afore New Energy: AFORE
+  Afore: AFORE
+  SOLAX_POWER: SolaX
+  SolaX Power: SolaX
+  SOLAX: SolaX
 
 # Third-party datasheet sites. They are ranked down and downloaded last.
 aggregator_domains:

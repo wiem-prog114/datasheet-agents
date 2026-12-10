@@ -399,6 +399,38 @@ FIELD_LABELS: dict[str, tuple[str, str]] = {
     "operating_temp_max_c": ("Température max (°C)", "Max operating temp (°C)"),
 }
 
+# Readable labels for the PV inverter profile (STEG onduleurs template fields).
+FIELD_LABELS |= {
+    "rated_ac_power": ("Puissance AC (W)", "Rated AC power (W)"),
+    "max_ac_apparent_power": ("Puissance apparente max (VA)", "Max apparent power (VA)"),
+    "max_dc_voltage": ("Tension DC max (V)", "Max DC voltage (V)"),
+    "mppt_count": ("Nombre de MPPT", "MPPT count"),
+    "min_mppt_voltage": ("Tension MPPT min (V)", "Min MPPT voltage (V)"),
+    "max_mppt_voltage": ("Tension MPPT max (V)", "Max MPPT voltage (V)"),
+    "dc_input_voltage_min": ("Tension d’entrée min (V)", "Min input voltage (V)"),
+    "dc_input_voltage_max": ("Tension d’entrée max (V)", "Max input voltage (V)"),
+    "nominal_ac_voltage": ("Tension de sortie (V)", "Output voltage (V)"),
+    "max_ac_current": ("Courant AC max (A)", "Max AC current (A)"),
+    "max_efficiency": ("Rendement max (%)", "Max efficiency (%)"),
+    "euro_efficiency": ("Rendement européen (%)", "Euro efficiency (%)"),
+    "phases": ("Phases", "Phases"),
+    "ip_rating": ("Indice de protection", "IP rating"),
+    "weight": ("Poids (kg)", "Weight (kg)"),
+    **{
+        f"{stem}{index}": (label, english)
+        for index in range(1, 5)
+        for stem, label, english in (
+            (
+                "idc_max_mppt",
+                f"Courant DC max MPPT {index} (A)",
+                f"Max DC current MPPT {index} (A)",
+            ),
+            ("isc_max_mppt", f"Courant Isc MPPT {index} (A)", f"Max Isc MPPT {index} (A)"),
+            ("inputs_per_mppt", f"Entrées MPPT {index}", f"Inputs MPPT {index}"),
+        )
+    },
+}
+
 # Known validation messages (agents/validation.py), translated at display time only.
 _REASON_PATTERNS: tuple[tuple[re.Pattern[str], Any], ...] = (
     (

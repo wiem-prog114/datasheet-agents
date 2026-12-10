@@ -76,7 +76,9 @@ def make_model_id(manufacturer: str, model: str) -> str:
 def _power_parts(raw: str | None) -> tuple[float, str] | None:
     if not raw:
         return None
-    m = _POWER_RE.match(raw.replace(" ", " "))
+    # Excel/FR files write thousands as spaces: "1 000 W" -> "1000 W".
+    text = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d)", "", raw.strip())
+    m = _POWER_RE.match(text)
     if not m:
         return None
     return float(m.group(1).replace(",", ".")), m.group(2).lower() or "w"

@@ -1,36 +1,164 @@
 # PV inverter extraction schema (default profile).
+#
+# `column` is the exact header of the wide Excel template
+# (data/modele_onduleurs.xlsx). Fields without `column` stay available in the
+# long-format results but are not written to the template.
 version: "1"
 fields:
   - name: rated_ac_power
     type: number
     unit: W
     description: Nominal / rated AC output power.
-    synonyms: ["Rated AC power", "Nominal AC power", "Nennleistung AC", "Puissance AC nominale"]
+    synonyms: ["Rated AC power", "Nominal AC power", "Nennleistung AC", "Puissance AC nominale", "Puissance de sortie AC"]
     required: true
+    column: PuissanceAcW
   - name: max_ac_apparent_power
     type: number
     unit: VA
     description: Maximum AC apparent power.
-    synonyms: ["Max. AC apparent power", "Max. Scheinleistung", "Puissance apparente max"]
+    synonyms: ["Max. AC apparent power", "Max. Scheinleistung", "Puissance apparente max", "Puissance AC max"]
     required: false
-  - name: nominal_ac_voltage
-    type: number
-    unit: V
-    description: Nominal AC grid voltage.
-    synonyms: ["Nominal AC voltage", "Netzspannung", "Tension AC nominale"]
-    required: false
+    column: PuissanceAcVa
   - name: max_dc_voltage
     type: number
     unit: V
     description: Maximum DC input voltage.
-    synonyms: ["Max. DC input voltage", "Max. Eingangsspannung", "Tension DC max"]
+    synonyms: ["Max. DC input voltage", "Max. Eingangsspannung", "Tension DC max", "Tension d'entrée DC max"]
     required: true
+    column: VdcMax
   - name: mppt_count
     type: integer
     unit: null
     description: Number of independent MPP trackers.
-    synonyms: ["Number of MPPT", "MPP trackers", "Anzahl MPP-Tracker"]
+    synonyms: ["Number of MPPT", "MPP trackers", "Anzahl MPP-Tracker", "Nombre de MPPT"]
     required: false
+    column: NbMppt
+  - name: min_mppt_voltage
+    type: number
+    unit: V
+    description: Lower bound of the MPPT operating voltage range.
+    synonyms: ["MPPT voltage range min", "MPP voltage range", "MPP-Spannungsbereich", "Plage de tension MPPT"]
+    required: false
+    column: MinMpptV
+  - name: max_mppt_voltage
+    type: number
+    unit: V
+    description: Upper bound of the MPPT operating voltage range.
+    synonyms: ["MPPT voltage range max", "MPP voltage range", "MPP-Spannungsbereich", "Plage de tension MPPT"]
+    required: false
+    column: MaxMpptV
+  - name: dc_input_voltage_min
+    type: number
+    unit: V
+    description: Minimum DC input voltage of the inverter.
+    synonyms: ["DC input voltage range min", "Input voltage range", "Eingangsspannungsbereich", "Plage de tension d'entrée"]
+    required: false
+    column: TensionEntreeMin
+  - name: dc_input_voltage_max
+    type: number
+    unit: V
+    description: Maximum DC input voltage of the inverter.
+    synonyms: ["DC input voltage range max", "Input voltage range", "Eingangsspannungsbereich", "Plage de tension d'entrée"]
+    required: false
+    column: TensionEntreeMax
+  - name: nominal_ac_voltage
+    type: number
+    unit: V
+    description: Nominal AC output/grid voltage (230 single-phase, 400 three-phase).
+    synonyms: ["Nominal AC voltage", "AC output voltage", "Netzspannung", "Tension AC nominale", "Tension de sortie"]
+    required: false
+    column: TensionSortie
+  - name: max_ac_current
+    type: number
+    unit: A
+    description: Maximum AC output current.
+    synonyms: ["Max. AC current", "Max. output current", "Max. Ausgangsstrom", "Courant AC max", "Courant de sortie max"]
+    required: false
+    column: IacMax
+  - name: idc_max_mppt1
+    type: number
+    unit: A
+    description: Maximum DC input current for MPP tracker 1.
+    synonyms: ["Max. input current MPPT 1", "Max. Eingangsstrom MPPT 1", "Courant d'entrée max MPPT 1"]
+    required: false
+    column: IdcMaxMppt1
+  - name: isc_max_mppt1
+    type: number
+    unit: A
+    description: Maximum DC short-circuit current for MPP tracker 1.
+    synonyms: ["Max. short-circuit current MPPT 1", "Max. Kurzschlussstrom MPPT 1", "Courant de court-circuit max MPPT 1"]
+    required: false
+    column: IscMaxMppt1
+  - name: inputs_per_mppt1
+    type: integer
+    unit: null
+    description: Number of DC inputs (strings) on MPP tracker 1.
+    synonyms: ["Number of inputs MPPT 1", "Strings per MPPT 1", "Anzahl Eingänge MPPT 1", "Entrées MPPT 1"]
+    required: false
+    column: NbEntreesMppt1
+  - name: idc_max_mppt2
+    type: number
+    unit: A
+    description: Maximum DC input current for MPP tracker 2.
+    synonyms: ["Max. input current MPPT 2", "Max. Eingangsstrom MPPT 2", "Courant d'entrée max MPPT 2"]
+    required: false
+    column: IdcMaxMppt2
+  - name: isc_max_mppt2
+    type: number
+    unit: A
+    description: Maximum DC short-circuit current for MPP tracker 2.
+    synonyms: ["Max. short-circuit current MPPT 2", "Max. Kurzschlussstrom MPPT 2", "Courant de court-circuit max MPPT 2"]
+    required: false
+    column: IscMaxMppt2
+  - name: inputs_per_mppt2
+    type: integer
+    unit: null
+    description: Number of DC inputs (strings) on MPP tracker 2.
+    synonyms: ["Number of inputs MPPT 2", "Strings per MPPT 2", "Anzahl Eingänge MPPT 2", "Entrées MPPT 2"]
+    required: false
+    column: NbEntreesMppt2
+  - name: idc_max_mppt3
+    type: number
+    unit: A
+    description: Maximum DC input current for MPP tracker 3.
+    synonyms: ["Max. input current MPPT 3", "Max. Eingangsstrom MPPT 3", "Courant d'entrée max MPPT 3"]
+    required: false
+    column: IdcMaxMppt3
+  - name: isc_max_mppt3
+    type: number
+    unit: A
+    description: Maximum DC short-circuit current for MPP tracker 3.
+    synonyms: ["Max. short-circuit current MPPT 3", "Max. Kurzschlussstrom MPPT 3", "Courant de court-circuit max MPPT 3"]
+    required: false
+    column: IscMaxMppt3
+  - name: inputs_per_mppt3
+    type: integer
+    unit: null
+    description: Number of DC inputs (strings) on MPP tracker 3.
+    synonyms: ["Number of inputs MPPT 3", "Strings per MPPT 3", "Anzahl Eingänge MPPT 3", "Entrées MPPT 3"]
+    required: false
+    column: NbEntreesMppt3
+  - name: idc_max_mppt4
+    type: number
+    unit: A
+    description: Maximum DC input current for MPP tracker 4.
+    synonyms: ["Max. input current MPPT 4", "Max. Eingangsstrom MPPT 4", "Courant d'entrée max MPPT 4"]
+    required: false
+    column: IdcMaxMppt4
+  - name: isc_max_mppt4
+    type: number
+    unit: A
+    description: Maximum DC short-circuit current for MPP tracker 4.
+    synonyms: ["Max. short-circuit current MPPT 4", "Max. Kurzschlussstrom MPPT 4", "Courant de court-circuit max MPPT 4"]
+    required: false
+    column: IscMaxMppt4
+  - name: inputs_per_mppt4
+    type: integer
+    unit: null
+    description: Number of DC inputs (strings) on MPP tracker 4.
+    synonyms: ["Number of inputs MPPT 4", "Strings per MPPT 4", "Anzahl Eingänge MPPT 4", "Entrées MPPT 4"]
+    required: false
+    column: NbEntreesMppt4
   - name: max_efficiency
     type: number
     unit: "%"

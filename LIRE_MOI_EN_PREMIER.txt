@@ -1,0 +1,99 @@
+﻿DATASHEET AGENTS - LIVRAISON FINALE
+ENISO - 2026
+Wiem Boughattas et Amal Bouden
+
+========================================
+1. PREMIER LANCEMENT
+========================================
+
+- Extraire integralement le fichier ZIP.
+- Installer Python 3.12 si necessaire :
+  https://www.python.org/downloads/
+- Double-cliquer sur LANCER_APPLICATION.bat.
+- Au premier lancement, les dependances
+  sont installees automatiquement.
+
+Une connexion Internet est necessaire
+pour la premiere installation.
+
+========================================
+2. CONSULTER LES RESULTATS EXISTANTS
+========================================
+
+Aucune cle API necessaire.
+
+Option 1 : Tableau de bord interactif.
+Option 3 : Resultats Excel SOLAX.
+Option 4 : Resultats microcontroleurs.
+Option 5 : Video de demonstration.
+Option 6 : Presentation du projet.
+Option 7 : Rapport final.
+
+Dans le tableau de bord, selectionner :
+
+- solax5 : test des 5 onduleurs SOLAX.
+- final2_mcu30 : experience microcontroleurs.
+- eval_mcu10_v2 : evaluation microcontroleurs.
+
+========================================
+3. LANCER UN NOUVEAU TRAITEMENT
+========================================
+
+Une connexion Internet et deux cles API
+sont necessaires.
+
+Choisir l'option 8 pour configurer :
+
+LLM_API_KEY : cle Gemini
+https://aistudio.google.com/apikey
+
+SEARCH_API_KEY : cle Tavily
+https://app.tavily.com/
+
+Le modele utilise avec succes lors de
+la soutenance est gemini-3.5-flash.
+
+Enregistrer et fermer le fichier .env.
+
+Option 9 : nouveau traitement des 5 SOLAX.
+Les resultats originaux sont conserves.
+
+Option 2 : extraction depuis un PDF.
+
+========================================
+4. RESULTATS DU TEST DE SOUTENANCE
+========================================
+
+Test du 10 decembre 2026 :
+5 onduleurs SOLAX X3-FTH.
+
+5/5 traitements termines (VALIDATED).
+70 valeurs renseignees.
+Couverture : 51,9 %.
+8 valeurs signalees.
+11 avertissements.
+0 erreur de validation de niveau ERROR.
+
+VALIDATED signifie que les controles
+ont ete executes, et non que toutes
+les valeurs sont necessairement exactes.
+
+Le fichier Excel demande est disponible
+dans data\solax5\modele_onduleurs_rempli.xlsx.
+
+========================================
+5. EN CAS DE PROBLEME
+========================================
+
+Erreur 503 : indisponibilite temporaire
+du service Gemini.
+
+Erreur 404 : modele Gemini indisponible.
+
+PermissionError : fermer les fichiers
+Excel avant un nouveau traitement.
+
+Pour la documentation technique detaillee,
+consulter README.md et le dossier docs.
+
+Ne jamais partager les cles API.

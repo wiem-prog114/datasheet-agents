@@ -1,0 +1,9 @@
+# French input CSV layout used by the STEG / onduleurs demo.
+# Semicolon-separated, UTF-8 with BOM (tolerated), 4 columns.
+delimiter: ";"
+encoding: utf-8-sig
+columns:
+  manufacturer: "Fabricant"
+  model: "Modèle/Type"
+  ac_power: "Puissance AC"
+  acceptance_valid_until: "Acceptation valide jusqu'à"

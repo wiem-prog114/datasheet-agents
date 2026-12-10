@@ -977,7 +977,8 @@ def test_reason_and_field_labels_translate_for_display_only() -> None:
     assert translate_reason(raw, language="en") == raw
     assert translate_reason("unknown text", language="fr") == "unknown text"
     assert field_label("max_clock_mhz", language="fr") == "Fréquence max (MHz)"
-    assert field_label("rated_ac_power", language="fr") == "rated_ac_power"
+    assert field_label("rated_ac_power", language="fr") == "Puissance AC (W)"
+    assert field_label("not_a_schema_field", language="fr") == "not_a_schema_field"
 
 
 def test_arrow_table_never_needs_pandas() -> None:

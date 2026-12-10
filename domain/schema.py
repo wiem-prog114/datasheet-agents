@@ -29,6 +29,10 @@ class FieldSpec(BaseModel):
     description: str = Field(min_length=1)
     synonyms: tuple[str, ...] = ()
     required: bool = False
+    column: str | None = Field(
+        default=None,
+        description="Exact header of the wide export template, when the field maps to one",
+    )
 
     @field_validator("synonyms", mode="before")
     @classmethod

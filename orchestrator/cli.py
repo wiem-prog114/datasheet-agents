@@ -24,11 +24,12 @@ from adapters.gemini_llm import GeminiLLMProvider, LLMConfigError
 from adapters.http_downloader import HttpDownloader
 from adapters.mock_downloader import MockDownloader
 from adapters.mock_search import MockSearchProvider
-from adapters.profile_loader import DEFAULT_PROFILE, ProfileError
+from adapters.profile_loader import DEFAULT_PROFILE, ProfileError, load_profile
 from adapters.schema_loader import SchemaError
 from adapters.sources_loader import SourcesError, load_sources
 from adapters.sqlite_job_store import SQLiteJobStore
 from adapters.tavily_search import SearchCallError, SearchConfigError, TavilySearchProvider
+from adapters.template_exporter import TemplateExcelExporter
 from adapters.validation_rules_loader import ValidationRulesError
 from agents.cleaning import CleaningAgent, CleaningConfig
 from agents.download import DownloadAgent
@@ -44,6 +45,7 @@ from orchestrator.pipeline import (
     acquisition_rows,
     result_rows,
     summary_rows,
+    template_rows,
 )
 from orchestrator.report import markdown, summary
 from orchestrator.understanding import build_understanding
@@ -227,6 +229,15 @@ def run(
     max_candidates: Annotated[
         int, typer.Option(min=1, help="Maximum candidate URLs tried per download attempt")
     ] = 6,
+    template: Annotated[
+        Path | None,
+        typer.Option(
+            "--template",
+            exists=True,
+            dir_okay=False,
+            help="Wide Excel template to fill (e.g. data/modele_onduleurs.xlsx)",
+        ),
+    ] = None,
     llm: Annotated[
         bool, typer.Option("--llm/--no-llm", help="Extract and validate with Gemini")
     ] = True,
@@ -249,14 +260,18 @@ def run(
         sources=sources,
     )
 
-    extractor = validator = None
+    extractor = validator = schema = None
     if llm:
         try:
             understanding = build_understanding(_build_llm(settings), profile=profile)
         except (ProfileError, SchemaError, ValidationRulesError) as exc:
             typer.echo(f"Error: {exc}", err=True)
             raise typer.Exit(code=1) from None
-        extractor, validator = understanding.extractor, understanding.validator
+        extractor, validator, schema = (
+            understanding.extractor,
+            understanding.validator,
+            understanding.schema,
+        )
 
     store = SQLiteJobStore(settings.db_path)
     try:
@@ -283,6 +298,8 @@ def run(
         )
         typer.echo(f"acquisition CSV: {acquisition_path}")
         if not llm:
+            if template is not None:
+                typer.echo("warning: --template needs extraction; rerun with --llm", err=True)
             typer.echo("Extraction and validation skipped (--no-llm); acquisition only.")
             return
 
@@ -297,6 +314,16 @@ def run(
         )
         typer.echo(f"results CSV: {results_path}")
         typer.echo(f"results Excel: {excel_path}")
+
+        if template is not None:
+            assert schema is not None
+            template_out = TemplateExcelExporter().export(
+                template,
+                settings.data_dir / "modele_onduleurs_rempli.xlsx",
+                template_rows(jobs, schema),
+                evidence_rows=rows,
+            )
+            typer.echo(f"template Excel: {template_out}")
     finally:
         store.close()
 
@@ -342,6 +369,34 @@ def export(
         )
     finally:
         store.close()
+
+
+@app.command("export-template")
+def export_template(
+    template: Annotated[Path, typer.Option("--template", exists=True, dir_okay=False)],
+    out: Annotated[Path | None, typer.Option("--out")] = None,
+    data_dir: Annotated[Path | None, typer.Option()] = None,
+    profile: Annotated[str, typer.Option("--profile")] = DEFAULT_PROFILE,
+) -> None:
+    """Fill the wide Excel template from an existing job store (offline)."""
+    settings = _settings(data_dir)
+    try:
+        schema, _ = load_profile(profile)
+    except ProfileError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    store = SQLiteJobStore(settings.db_path, read_only=True)
+    try:
+        jobs = store.list_jobs()
+        path = TemplateExcelExporter().export(
+            template,
+            out or settings.data_dir / "modele_onduleurs_rempli.xlsx",
+            template_rows(jobs, schema),
+            evidence_rows=result_rows(jobs),
+        )
+    finally:
+        store.close()
+    typer.echo(f"template Excel: {path}")
 
 
 def _print_status(store: SQLiteJobStore) -> None:
