@@ -76,6 +76,13 @@ notepad .env
 goto menu
 
 :solax
+cls
+echo ==========================================
+echo Nouveau traitement des 5 onduleurs SOLAX
+echo ==========================================
+echo Internet et cles API valides necessaires.
+echo Les resultats existants seront conserves.
+echo.
 if not exist .env (
     echo Configurez d'abord les API avec l'option 8.
     pause
@@ -85,6 +92,9 @@ set LLM_PROVIDER=gemini
 set LLM_MODEL=gemini-3.5-flash
 set SEARCH_PROVIDER=tavily
 set RUN_DIR=data\solax_test_%RANDOM%_%RANDOM%
+echo Dossier de sortie : %RUN_DIR%
+echo Traitement en cours. Ne fermez pas cette fenetre.
+echo.
 ".venv\Scripts\python.exe" -m orchestrator.cli run --input data\test_onduleurs5.csv --input-config config\input_onduleurs.yaml --profile pv_inverter --data-dir "%RUN_DIR%" --downloader http --llm --max-attempts 5 --template data\modele_onduleurs.xlsx
 if errorlevel 1 (
     echo Echec. Consultez les messages ci-dessus.
@@ -94,4 +104,3 @@ if errorlevel 1 (
 )
 pause
 goto menu
-
